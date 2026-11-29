@@ -1,0 +1,22 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /login
+Disallow: /admin
+Disallow: /dashboard
+Disallow: /alunos
+Disallow: /professores
+Disallow: /turmas
+Disallow: /matriculas
+Disallow: /avaliacoes
+Disallow: /financas
+Disallow: /propinas
+Disallow: /tesouraria
+Disallow: /documentos
+Disallow: /comunicacoes
+Disallow: /utilizadores
+Disallow: /configuracoes
+Disallow: /super-admin
+Disallow: /portal-aluno
+
+Sitemap: https://neuroeduca-84f4.vercel.app/sitemap.xml

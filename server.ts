@@ -1248,6 +1248,42 @@ Apresenta o conteúdo formatado com clareza em Markdown profissional, com secç�
 });
 
 // ==========================================
+// FICHEIROS ESTÁTICOS DE SEO (SEM REWRITE SPA)
+// ==========================================
+function resolvePublicOrDistFile(fileName: string): string | null {
+  const isProd = process.env.NODE_ENV === 'production';
+  const dirs = isProd ? ['dist', 'public'] : ['public', 'dist'];
+  const candidates = dirs.flatMap((dir) => [
+    path.join(SERVER_ROOT_DIR, dir, fileName),
+    path.join(process.cwd(), dir, fileName),
+  ]);
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+app.get('/robots.txt', (_req: Request, res: Response) => {
+  const filePath = resolvePublicOrDistFile('robots.txt');
+  if (filePath) {
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.sendFile(filePath);
+  }
+  return res.status(404).type('text/plain').send('Not Found');
+});
+
+app.get('/sitemap.xml', (_req: Request, res: Response) => {
+  const filePath = resolvePublicOrDistFile('sitemap.xml');
+  if (filePath) {
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.sendFile(filePath);
+  }
+  return res.status(404).type('text/plain').send('Not Found');
+});
+
+// ==========================================
 // INTEGRAÇÃO COM VITE NO MODO DESENVOLVIMENTO
 // ==========================================
 async function startServer() {

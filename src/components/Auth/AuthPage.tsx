@@ -19,7 +19,10 @@ import {
   Globe,
   ChevronDown,
   Cloud,
-  Sparkles
+  Sparkles,
+  Receipt,
+  Store,
+  ExternalLink
 } from 'lucide-react';
 import { Institution, UserProfile, UserRole } from '../../types';
 import {
@@ -692,30 +695,95 @@ export const AuthPage: React.FC<AuthPageProps> = ({
       </main>
 
       <footer className="relative z-10 w-full bg-[#004e23] text-white/95 border-t border-[#067836]/40">
-        <div className="max-w-7xl mx-auto px-5 sm:px-8 py-2.5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs">
-          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 text-center sm:text-left">
-            <strong className="font-extrabold tracking-wide text-white">NEUROEDUCA</strong>
-            <span className="text-white/80">© 2026</span>
-            <span className="text-white/50">|</span>
-            <span className="text-white/90">
-              {isPt
-                ? 'Gestão Escolar Inteligente, Educação Mais Forte.'
-                : 'Smart School Management, Stronger Education.'}
-            </span>
+        <div className="max-w-7xl mx-auto px-5 sm:px-8 py-3 space-y-2.5 text-xs">
+          {/* Contactos e Outros Serviços */}
+          <div className="flex flex-col lg:flex-row items-center justify-between gap-2.5 pb-2.5 border-b border-white/15">
+            <div className="flex flex-wrap items-center justify-center lg:justify-start gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-200/90 mr-0.5">
+                {isPt ? 'Contactos:' : 'Contacts:'}
+              </span>
+              <a
+                href="https://web.facebook.com/bernardo.adriano.2025"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-white font-semibold transition"
+              >
+                <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 fill-current text-sky-300 shrink-0" aria-hidden="true">
+                  <path d="M22 12.06C22 6.5 17.52 2 12 2S2 6.5 2 12.06c0 5.02 3.66 9.18 8.44 9.94v-7.03H7.9v-2.91h2.54V9.84c0-2.52 1.49-3.91 3.78-3.91 1.09 0 2.24.2 2.24.2v2.47h-1.26c-1.24 0-1.63.77-1.63 1.57v1.89h2.77l-.44 2.91h-2.33V22c4.78-.76 8.43-4.92 8.43-9.94Z" />
+                </svg>
+                <span>Facebook</span>
+                <ExternalLink className="w-3 h-3 text-white/60" />
+              </a>
+
+              <a
+                href="https://wa.me/244932589955"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#16a34a]/35 hover:bg-[#16a34a]/55 border border-emerald-300/30 text-white font-semibold transition"
+              >
+                <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 fill-current text-emerald-300 shrink-0" aria-hidden="true">
+                  <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91C21.95 6.45 17.5 2 12.04 2Zm5.8 14.07c-.24.68-1.41 1.3-1.95 1.38-.5.08-1.13.11-1.82-.11-.42-.13-.96-.31-1.65-.61-2.9-1.25-4.79-4.18-4.93-4.37-.14-.19-1.18-1.57-1.18-3 0-1.43.75-2.13 1.02-2.42.27-.29.59-.36.79-.36.2 0 .4 0 .57.01.18.01.43-.07.67.51.24.59.83 2.02.9 2.17.07.15.12.33.02.52-.1.19-.15.31-.3.48-.15.17-.31.38-.44.51-.15.15-.3.31-.13.6.17.29.76 1.25 1.63 2.02 1.12 1 2.06 1.31 2.35 1.46.29.15.46.12.63-.07.17-.19.72-.84.91-1.13.19-.29.38-.24.64-.15.26.1 1.66.78 1.95.93.29.15.48.22.55.34.07.12.07.7-.17 1.38Z" />
+                </svg>
+                <span className="tabular-nums">WhatsApp: 932589955</span>
+                <ExternalLink className="w-3 h-3 text-white/60" />
+              </a>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center lg:justify-end gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-200/90 mr-0.5">
+                {isPt ? 'Outros serviços:' : 'Other services:'}
+              </span>
+              <a
+                href="https://kwanza-cobro-1ega.vercel.app/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-white transition"
+              >
+                <Receipt className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span className="font-bold">KwanzaCobro</span>
+                <span className="text-white/80">· Gestão de dívidas empresariais</span>
+                <ExternalLink className="w-3 h-3 text-white/60 shrink-0" />
+              </a>
+
+              <a
+                href="https://kwanzamarket-psi.vercel.app/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-white transition"
+              >
+                <Store className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                <span className="font-bold">KwanzaMarket</span>
+                <span className="text-white/80">· Lojas online</span>
+                <ExternalLink className="w-3 h-3 text-white/60 shrink-0" />
+              </a>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2 text-white/90 shrink-0">
-            <svg viewBox="0 0 24 16" className="w-5 h-3.5 rounded-[2px] shadow-2xs shrink-0" aria-label="Angola">
-              <rect width="24" height="8" y="0" fill="#cc092f" />
-              <rect width="24" height="8" y="8" fill="#111111" />
-              <circle cx="12" cy="8" r="2.6" fill="none" stroke="#ffcb00" strokeWidth="1.2" strokeDasharray="1.8 0.8" />
-              <circle cx="12" cy="8" r="0.9" fill="#ffcb00" />
-            </svg>
-            <span className="font-semibold">Angola</span>
-            <span className="text-white/50">|</span>
-            <span className="text-white/85 tabular-nums">
-              {isPt ? 'Versão 1.0.0' : 'Version 1.0.0'}
-            </span>
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 text-center sm:text-left">
+              <strong className="font-extrabold tracking-wide text-white">NEUROEDUCA</strong>
+              <span className="text-white/80">© 2026</span>
+              <span className="text-white/50">|</span>
+              <span className="text-white/90">
+                {isPt
+                  ? 'Gestão Escolar Inteligente, Educação Mais Forte.'
+                  : 'Smart School Management, Stronger Education.'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 text-white/90 shrink-0">
+              <svg viewBox="0 0 24 16" className="w-5 h-3.5 rounded-[2px] shadow-2xs shrink-0" aria-label="Angola">
+                <rect width="24" height="8" y="0" fill="#cc092f" />
+                <rect width="24" height="8" y="8" fill="#111111" />
+                <circle cx="12" cy="8" r="2.6" fill="none" stroke="#ffcb00" strokeWidth="1.2" strokeDasharray="1.8 0.8" />
+                <circle cx="12" cy="8" r="0.9" fill="#ffcb00" />
+              </svg>
+              <span className="font-semibold">Angola</span>
+              <span className="text-white/50">|</span>
+              <span className="text-white/85 tabular-nums">
+                {isPt ? 'Versão 1.0.0' : 'Version 1.0.0'}
+              </span>
+            </div>
           </div>
         </div>
       </footer>

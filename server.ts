@@ -1267,7 +1267,8 @@ app.get('/robots.txt', (_req: Request, res: Response) => {
   const filePath = resolvePublicOrDistFile('robots.txt');
   if (filePath) {
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
     return res.sendFile(filePath);
   }
   return res.status(404).type('text/plain').send('Not Found');
@@ -1277,7 +1278,8 @@ app.get('/sitemap.xml', (_req: Request, res: Response) => {
   const filePath = resolvePublicOrDistFile('sitemap.xml');
   if (filePath) {
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
     return res.sendFile(filePath);
   }
   return res.status(404).type('text/plain').send('Not Found');

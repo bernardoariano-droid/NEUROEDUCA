@@ -62,7 +62,8 @@ import {
   getGradeQualitativeText,
   getGradingScaleConfig,
   resolveGradeTrimestralComponents,
-  formatRoundedGrade
+  formatRoundedGrade,
+  isRetentionDecision
 } from '../../utils/evaluationEngine';
 import { QrCodeView } from '../common/QrCodeView';
 import { OfficialDocumentHeader } from '../common/OfficialDocumentHeader';
@@ -226,7 +227,10 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   const hasExamAndRecourse = selectedStudent
     ? isExamAndRecourseEligible(selectedStudent.subsystemCode, selectedStudent.gradeLevel)
     : false;
-  const scaleConfig = getGradingScaleConfig(selectedStudent?.subsystemCode);
+  const scaleConfig = getGradingScaleConfig(
+    selectedStudent?.subsystemCode,
+    currentInstitution.pedagogicalConfig
+  );
   const passingThreshold = scaleConfig.passingThreshold;
   const recourseThreshold = scaleConfig.recourseThreshold;
 
@@ -281,7 +285,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
       const summary = computeAnnualSubjectSummary(
         subGrades,
         selectedStudent.subsystemCode,
-        hasExamAndRecourse
+        hasExamAndRecourse,
+        currentInstitution.pedagogicalConfig
       );
       const trimesters = {
         '1_trimestre': resolveGradeTrimestralComponents(subGrades.find((g) => g.period === '1_trimestre')),
@@ -294,7 +299,13 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
         trimesters
       };
     });
-  }, [officialSubjects, studentAllGrades, selectedStudent, hasExamAndRecourse]);
+  }, [
+    officialSubjects,
+    studentAllGrades,
+    selectedStudent,
+    hasExamAndRecourse,
+    currentInstitution.pedagogicalConfig
+  ]);
 
   const annualCouncilDecision = useMemo(() => {
     if (!selectedStudent) {
@@ -313,9 +324,15 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
         isTerminalExam: r.subject.isTerminalExam
       })),
       hasExamAndRecourse,
-      selectedStudent.subsystemCode
+      selectedStudent.subsystemCode,
+      currentInstitution.pedagogicalConfig
     );
-  }, [annualBulletinRows, selectedStudent, hasExamAndRecourse]);
+  }, [
+    annualBulletinRows,
+    selectedStudent,
+    hasExamAndRecourse,
+    currentInstitution.pedagogicalConfig
+  ]);
 
   const periodFilterOptions = useMemo<FunctionalDropdownOption[]>(
     () => [
@@ -1043,7 +1060,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                     ? `RESUMO DA PAUTA (${selectedStudent.academicYear}) · MT1, MT2, MT3, EXAME (EN), RECURSO (REC) E MFD`
                     : `RESUMO DA PAUTA (${selectedStudent.academicYear}) · MT1, MT2, MT3 E MFD`}
                 </span>
-                <span className={`text-xs font-bold ${annualCouncilDecision.decision === 'Transita' ? 'text-black' : annualCouncilDecision.decision === 'Não Transita' ? 'text-red-600' : 'text-amber-700'}`}>
+                <span className={`text-xs font-bold ${annualCouncilDecision.decision === 'Transita' ? 'text-black' : isRetentionDecision(annualCouncilDecision.decision) ? 'text-red-600' : 'text-amber-700'}`}>
                   Deliberação: {annualCouncilDecision.decision}
                 </span>
               </div>
@@ -1113,7 +1130,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                       <td className={`py-3 px-3 text-center font-black text-base font-mono ${annualCouncilDecision.overallAverage === undefined ? 'text-slate-400' : annualCouncilDecision.overallAverage < passingThreshold ? 'text-red-600' : 'text-black'}`}>
                         {annualCouncilDecision.overallAverage !== undefined ? annualCouncilDecision.overallAverage.toFixed(1) : '--'}
                       </td>
-                      <td className={`py-3 px-3 text-center font-black uppercase text-xs ${annualCouncilDecision.decision === 'Transita' ? 'text-black' : annualCouncilDecision.decision === 'Não Transita' ? 'text-red-600' : 'text-amber-700'}`}>
+                      <td className={`py-3 px-3 text-center font-black uppercase text-xs ${annualCouncilDecision.decision === 'Transita' ? 'text-black' : isRetentionDecision(annualCouncilDecision.decision) ? 'text-red-600' : 'text-amber-700'}`}>
                         {annualCouncilDecision.decision}
                       </td>
                     </tr>
@@ -2260,7 +2277,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                   <div>
                     Positivas: <strong>{annualCouncilDecision.positivesCount}</strong> · Negativas:{' '}
                     <strong className={annualCouncilDecision.negativesCount > 0 ? 'text-red-600' : 'text-black'}>{annualCouncilDecision.negativesCount}</strong> · Resultado:{' '}
-                    <strong className={`uppercase ${annualCouncilDecision.decision === 'Transita' ? 'text-black' : annualCouncilDecision.decision === 'Não Transita' ? 'text-red-600' : 'text-amber-700'}`}>{annualCouncilDecision.decision}</strong>
+                    <strong className={`uppercase ${annualCouncilDecision.decision === 'Transita' ? 'text-black' : isRetentionDecision(annualCouncilDecision.decision) ? 'text-red-600' : 'text-amber-700'}`}>{annualCouncilDecision.decision}</strong>
                   </div>
                 </div>
               </div>

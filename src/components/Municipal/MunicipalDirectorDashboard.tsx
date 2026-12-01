@@ -194,7 +194,13 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
           instSubjects,
           cls.subjects
         );
-        const rows = buildConsolidatedPautaRows(cls, clsStudents, clsSubjects, instGrades);
+        const rows = buildConsolidatedPautaRows(
+          cls,
+          clsStudents,
+          clsSubjects,
+          instGrades,
+          inst.pedagogicalConfig
+        );
 
         const male = clsStudents.filter((s) => s.gender === 'M').length;
         const female = clsStudents.filter((s) => s.gender === 'F').length;
@@ -218,7 +224,11 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
               else aprovadosF += 1;
             } else if (row.resumo.estado === 'Recurso') {
               recurso += 1;
-            } else if (row.resumo.estado === 'Reprovado') {
+            } else if (
+              row.resumo.estado === 'Reprovado' ||
+              row.resumo.estado === 'Retido' ||
+              row.resumo.estado === 'Não Transita'
+            ) {
               reprovados += 1;
             } else {
               emCurso += 1;

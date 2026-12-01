@@ -90,7 +90,10 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
     if (g.mt === undefined) return false;
     const stu = relevantStudents.find((s) => s.id === g.studentId);
     const cls = relevantClasses.find((c) => c.id === g.classId || c.id === stu?.classId);
-    const threshold = getGradingScaleConfig(cls?.subsystemCode || stu?.subsystemCode).passingThreshold;
+    const threshold = getGradingScaleConfig(
+      cls?.subsystemCode || stu?.subsystemCode,
+      currentInstitution?.pedagogicalConfig
+    ).passingThreshold;
     return g.mt >= threshold;
   }).length;
   const totalGrades = relevantGrades.filter((g) => g.mt !== undefined).length;
@@ -165,8 +168,20 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
 
   const consolidatedRows = useMemo(() => {
     if (!selectedClass) return [];
-    return buildConsolidatedPautaRows(selectedClass, classStudents, classSubjects, relevantGrades);
-  }, [selectedClass, classStudents, classSubjects, relevantGrades]);
+    return buildConsolidatedPautaRows(
+      selectedClass,
+      classStudents,
+      classSubjects,
+      relevantGrades,
+      currentInstitution?.pedagogicalConfig
+    );
+  }, [
+    selectedClass,
+    classStudents,
+    classSubjects,
+    relevantGrades,
+    currentInstitution?.pedagogicalConfig
+  ]);
 
   const handleExportPautaCsv = () => {
     if (!selectedClass || !currentInstitution) return;

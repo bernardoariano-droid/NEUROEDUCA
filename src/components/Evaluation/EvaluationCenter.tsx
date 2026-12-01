@@ -46,7 +46,8 @@ import {
   evaluateAnnualCouncilDecision,
   computeMedGenderStats,
   getGradeQualitativeText,
-  formatRoundedGrade
+  formatRoundedGrade,
+  isRetentionDecision
 } from '../../utils/evaluationEngine';
 import { formatAngolaDate } from '../../utils/currency';
 import { QrCodeView } from '../common/QrCodeView';
@@ -330,7 +331,10 @@ export const EvaluationCenter: React.FC<EvaluationCenterProps> = ({
     selectedClass?.subsystemCode,
     selectedClass?.gradeLevel
   );
-  const scaleConfig = getGradingScaleConfig(selectedClass?.subsystemCode);
+  const scaleConfig = getGradingScaleConfig(
+    selectedClass?.subsystemCode,
+    currentInstitution.pedagogicalConfig
+  );
   const passingThreshold = scaleConfig.passingThreshold;
   const maxScale = scaleConfig.maxScale;
 
@@ -373,7 +377,8 @@ export const EvaluationCenter: React.FC<EvaluationCenterProps> = ({
       const annualSummary = computeAnnualSubjectSummary(
         studentSubjectGrades,
         selectedClass.subsystemCode,
-        classHasExamAndRecourse
+        classHasExamAndRecourse,
+        currentInstitution.pedagogicalConfig
       );
 
       const enVal = classHasExamAndRecourse
@@ -397,14 +402,16 @@ export const EvaluationCenter: React.FC<EvaluationCenterProps> = ({
         enVal,
         recVal,
         selectedClass.subsystemCode,
-        classHasExamAndRecourse
+        classHasExamAndRecourse,
+        currentInstitution.pedagogicalConfig
       );
       const mfVal = mfCalc.mf;
 
       const evaluation = evaluateStudentResult(
         selectedClass.subsystemCode,
         mfVal,
-        selectedClass.gradeLevel
+        selectedClass.gradeLevel,
+        currentInstitution.pedagogicalConfig
       );
 
       return {
@@ -480,7 +487,8 @@ export const EvaluationCenter: React.FC<EvaluationCenterProps> = ({
     const evaluation = evaluateStudentResult(
       selectedClass.subsystemCode,
       mtVal,
-      selectedClass.gradeLevel
+      selectedClass.gradeLevel,
+      currentInstitution.pedagogicalConfig
     );
 
     return {
@@ -542,7 +550,8 @@ export const EvaluationCenter: React.FC<EvaluationCenterProps> = ({
         const summary = computeAnnualSubjectSummary(
           studentSubjectGrades,
           subCode,
-          classHasExamAndRecourse
+          classHasExamAndRecourse,
+          currentInstitution.pedagogicalConfig
         );
 
         const existingEn = existingAnual?.examNormal ?? existingAnual?.examScore;
@@ -569,13 +578,15 @@ export const EvaluationCenter: React.FC<EvaluationCenterProps> = ({
           enNum,
           recNum,
           subCode,
-          classHasExamAndRecourse
+          classHasExamAndRecourse,
+          currentInstitution.pedagogicalConfig
         );
 
         const evalRes = evaluateStudentResult(
           subCode,
           mfCalc.mf,
-          selectedClass?.gradeLevel
+          selectedClass?.gradeLevel,
+          currentInstitution.pedagogicalConfig
         );
 
         return {
@@ -641,7 +652,8 @@ export const EvaluationCenter: React.FC<EvaluationCenterProps> = ({
       const evalRes = evaluateStudentResult(
         subCode,
         mt,
-        selectedClass?.gradeLevel
+        selectedClass?.gradeLevel,
+        currentInstitution.pedagogicalConfig
       );
 
       return {
@@ -667,12 +679,16 @@ export const EvaluationCenter: React.FC<EvaluationCenterProps> = ({
     selectedClass?.subsystemCode,
     selectedClass?.gradeLevel,
     classHasExamAndRecourse,
-    selectedPeriod
+    selectedPeriod,
+    currentInstitution.pedagogicalConfig
   ]);
 
   // Estatísticas M/F da Mini-Pauta (MED)
   const miniPautaStats = useMemo(() => {
-    const cfg = getGradingScaleConfig(selectedClass?.subsystemCode);
+    const cfg = getGradingScaleConfig(
+      selectedClass?.subsystemCode,
+      currentInstitution.pedagogicalConfig
+    );
     return computeMedGenderStats(
       miniPautaRows.map((row) => ({
         gender: row.student.gender,
@@ -684,7 +700,7 @@ export const EvaluationCenter: React.FC<EvaluationCenterProps> = ({
           row.finalGrade >= cfg.recourseThreshold
       }))
     );
-  }, [miniPautaRows, selectedClass?.subsystemCode]);
+  }, [miniPautaRows, selectedClass?.subsystemCode, currentInstitution.pedagogicalConfig]);
 
   const avgSubject = useMemo(() => {
     const vals = miniPautaRows
@@ -697,8 +713,14 @@ export const EvaluationCenter: React.FC<EvaluationCenterProps> = ({
   // Dados consolidados da Pauta Geral Oficial (MT1, MT2, MT3, EXAME(EN)/RECURSO(REC) quando aplicável e MFD)
   const consolidatedPautaRows = useMemo(() => {
     if (!selectedClass) return [];
-    return buildConsolidatedPautaRows(selectedClass, classStudents, availableSubjects, grades);
-  }, [selectedClass, classStudents, availableSubjects, grades]);
+    return buildConsolidatedPautaRows(
+      selectedClass,
+      classStudents,
+      availableSubjects,
+      grades,
+      currentInstitution.pedagogicalConfig
+    );
+  }, [selectedClass, classStudents, availableSubjects, grades, currentInstitution.pedagogicalConfig]);
 
   // Dados consolidados do Boletim Individual do Aluno (Pauta MT1–MT3/MFD + trimestres separados AC1..MT)
   const boletimRows = useMemo(() => {
@@ -720,7 +742,8 @@ export const EvaluationCenter: React.FC<EvaluationCenterProps> = ({
       const summary = computeAnnualSubjectSummary(
         stuSubGrades,
         subCode,
-        classHasExamAndRecourse
+        classHasExamAndRecourse,
+        currentInstitution.pedagogicalConfig
       );
       return {
         subject: sub,
@@ -730,7 +753,14 @@ export const EvaluationCenter: React.FC<EvaluationCenterProps> = ({
         summary
       };
     });
-  }, [boletimStudent, selectedClass, availableSubjects, grades, classHasExamAndRecourse]);
+  }, [
+    boletimStudent,
+    selectedClass,
+    availableSubjects,
+    grades,
+    classHasExamAndRecourse,
+    currentInstitution.pedagogicalConfig
+  ]);
 
   const boletimPautaCouncil = useMemo(() => {
     const subCode = selectedClass?.subsystemCode || 'primario_geral';
@@ -740,9 +770,15 @@ export const EvaluationCenter: React.FC<EvaluationCenterProps> = ({
         isTerminalExam: r.subject.isTerminalExam
       })),
       classHasExamAndRecourse,
-      subCode
+      subCode,
+      currentInstitution.pedagogicalConfig
     );
-  }, [boletimRows, classHasExamAndRecourse, selectedClass?.subsystemCode]);
+  }, [
+    boletimRows,
+    classHasExamAndRecourse,
+    selectedClass?.subsystemCode,
+    currentInstitution.pedagogicalConfig
+  ]);
 
   const boletimCouncil = useMemo(() => {
     const subCode = selectedClass?.subsystemCode || 'primario_geral';
@@ -759,10 +795,22 @@ export const EvaluationCenter: React.FC<EvaluationCenterProps> = ({
           isTerminalExam: r.subject.isTerminalExam
         };
       });
-      return evaluateAnnualCouncilDecision(items, false, subCode);
+      return evaluateAnnualCouncilDecision(
+        items,
+        false,
+        subCode,
+        currentInstitution.pedagogicalConfig
+      );
     }
     return boletimPautaCouncil;
-  }, [boletimRows, isAnnualMode, selectedPeriod, boletimPautaCouncil, selectedClass?.subsystemCode]);
+  }, [
+    boletimRows,
+    isAnnualMode,
+    selectedPeriod,
+    boletimPautaCouncil,
+    selectedClass?.subsystemCode,
+    currentInstitution.pedagogicalConfig
+  ]);
 
   // Opções em Cascata: 1. Subsistema -> 2. Classe -> 3. Turma -> 4. Aluno -> 5. Disciplinas / Mini-Pautas / Pautas / Boletins
   const subsystemDropdownOptions = useMemo<FunctionalDropdownOption[]>(() => {
@@ -2005,7 +2053,10 @@ export const EvaluationCenter: React.FC<EvaluationCenterProps> = ({
                         <td className={`border border-slate-400 p-2 text-center font-mono text-sm ${renderGradeColor(boletimPautaCouncil.overallAverage)}`}>
                           {boletimPautaCouncil.overallAverage !== undefined ? boletimPautaCouncil.overallAverage.toFixed(1) : '--'}
                         </td>
-                        <td className={`border border-slate-400 p-2 text-center text-[11px] uppercase ${boletimPautaCouncil.decision === 'Transita' ? 'text-black' : boletimPautaCouncil.decision === 'Não Transita' ? 'text-red-600' : 'text-amber-700'}`}>
+                        <td
+                          title={boletimPautaCouncil.decisionReason}
+                          className={`border border-slate-400 p-2 text-center text-[11px] uppercase ${boletimPautaCouncil.decision === 'Transita' ? 'text-black' : isRetentionDecision(boletimPautaCouncil.decision) ? 'text-red-600' : 'text-amber-700'}`}
+                        >
                           {boletimPautaCouncil.decision}
                         </td>
                       </tr>
@@ -2060,7 +2111,8 @@ export const EvaluationCenter: React.FC<EvaluationCenterProps> = ({
                             const evalTrim = evaluateStudentResult(
                               selectedClass.subsystemCode,
                               comp.mt,
-                              selectedClass.gradeLevel
+                              selectedClass.gradeLevel,
+                              currentInstitution.pedagogicalConfig
                             );
                             return (
                               <tr key={`${trimKey}-${row.subject.id}`}>
@@ -2140,7 +2192,7 @@ export const EvaluationCenter: React.FC<EvaluationCenterProps> = ({
                       className={
                         boletimCouncil.decision === 'Transita'
                           ? 'text-black uppercase'
-                          : boletimCouncil.decision === 'Não Transita'
+                          : isRetentionDecision(boletimCouncil.decision)
                           ? 'text-red-600 uppercase'
                           : 'text-amber-700 uppercase'
                       }

@@ -11,13 +11,15 @@ import {
   ClassRoom,
   Student,
   GradeRecord,
-  CurriculumSubject
+  CurriculumSubject,
+  PedagogicalEvaluationConfig
 } from '../../types';
 import {
   computeAnnualSubjectSummary,
   isExamAndRecourseEligible,
   getGradingScaleConfig,
-  resolveGradeTrimestralComponents
+  resolveGradeTrimestralComponents,
+  evaluateAnnualCouncilDecision
 } from '../../utils/evaluationEngine';
 import { formatAngolaDate } from '../../utils/currency';
 import { OfficialDocumentHeader } from '../common/OfficialDocumentHeader';
@@ -34,6 +36,14 @@ interface ConsolidatedPautaViewProps {
   showStatsFooter?: boolean;
 }
 
+export type PautaOutcomeLabel =
+  | 'Aprovado'
+  | 'Recurso'
+  | 'Reprovado'
+  | 'Retido'
+  | 'Não Transita'
+  | 'Em Curso';
+
 export interface ConsolidatedPautaRow {
   student: Student;
   subjectSummaries: Array<{
@@ -46,9 +56,10 @@ export interface ConsolidatedPautaRow {
     mfd?: number;
   }>;
   resumo: {
-    estado: 'Aprovado' | 'Recurso' | 'Reprovado' | 'Em Curso';
+    estado: PautaOutcomeLabel;
     negativesCount: number;
     evaluatedCount: number;
+    reason?: string;
   };
 }
 
@@ -64,9 +75,10 @@ export interface TrimestralPautaRow {
     mt?: number;
   }>;
   resumo: {
-    estado: 'Aprovado' | 'Recurso' | 'Reprovado' | 'Em Curso';
+    estado: PautaOutcomeLabel;
     negativesCount: number;
     evaluatedCount: number;
+    reason?: string;
   };
 }
 
@@ -75,33 +87,43 @@ const matchesSubjectGrade = (g: GradeRecord, sub: CurriculumSubject) =>
   g.subjectName.trim().toLowerCase() === sub.name.trim().toLowerCase();
 
 const evaluateOutcomeFromScores = (
-  scores: Array<number | undefined>,
-  passingThreshold: number,
-  recourseThreshold: number
+  scores: Array<{ mf?: number; isTerminalExam?: boolean }>,
+  hasExamAndRecourse: boolean,
+  subsystemCode: string,
+  pedagogicalConfig?: PedagogicalEvaluationConfig
 ): {
-  estado: 'Aprovado' | 'Recurso' | 'Reprovado' | 'Em Curso';
+  estado: PautaOutcomeLabel;
   negativesCount: number;
   evaluatedCount: number;
+  reason?: string;
 } => {
-  const evaluated = scores.filter((v): v is number => v !== undefined && !isNaN(v));
-  if (evaluated.length === 0) {
-    return { estado: 'Em Curso', negativesCount: 0, evaluatedCount: 0 };
+  const council = evaluateAnnualCouncilDecision(
+    scores,
+    hasExamAndRecourse,
+    subsystemCode,
+    pedagogicalConfig
+  );
+
+  let estado: PautaOutcomeLabel = 'Em Curso';
+  if (council.decision === 'Transita') {
+    estado = 'Aprovado';
+  } else if (council.decision === 'Recurso' || council.decision === 'Admitido a Exame') {
+    estado = 'Recurso';
+  } else if (council.decision === 'Em Curso') {
+    estado = 'Em Curso';
+  } else if (council.decision === 'Retido') {
+    estado = 'Retido';
+  } else if (council.decision === 'Reprovado') {
+    estado = 'Reprovado';
+  } else {
+    estado = pedagogicalConfig?.retentionLabelMode === 'nao_transita' ? 'Não Transita' : 'Reprovado';
   }
-  const negatives = evaluated.filter((v) => v < passingThreshold);
-  if (negatives.length === 0) {
-    return { estado: 'Aprovado', negativesCount: 0, evaluatedCount: evaluated.length };
-  }
-  if (negatives.length <= 2 && negatives.every((v) => v >= recourseThreshold)) {
-    return {
-      estado: 'Recurso',
-      negativesCount: negatives.length,
-      evaluatedCount: evaluated.length
-    };
-  }
+
   return {
-    estado: 'Reprovado',
-    negativesCount: negatives.length,
-    evaluatedCount: evaluated.length
+    estado,
+    negativesCount: council.negativesCount,
+    evaluatedCount: council.evaluatedCount,
+    reason: council.decisionReason
   };
 };
 
@@ -110,10 +132,10 @@ export function buildTrimestralPautaRows(
   students: Student[],
   subjects: CurriculumSubject[],
   grades: GradeRecord[],
-  period: '1_trimestre' | '2_trimestre' | '3_trimestre'
+  period: '1_trimestre' | '2_trimestre' | '3_trimestre',
+  pedagogicalConfig?: PedagogicalEvaluationConfig
 ): TrimestralPautaRow[] {
   const subCode = selectedClass.subsystemCode || 'primario_geral';
-  const scaleConfig = getGradingScaleConfig(subCode);
 
   return students.map((stu) => {
     const subjectComponents = subjects.map((sub) => {
@@ -133,9 +155,13 @@ export function buildTrimestralPautaRows(
     });
 
     const resumo = evaluateOutcomeFromScores(
-      subjectComponents.map((s) => s.mt),
-      scaleConfig.passingThreshold,
-      scaleConfig.recourseThreshold
+      subjectComponents.map((s, idx) => ({
+        mf: s.mt,
+        isTerminalExam: subjects[idx]?.isTerminalExam
+      })),
+      false,
+      subCode,
+      pedagogicalConfig
     );
 
     return {
@@ -150,11 +176,11 @@ export function buildConsolidatedPautaRows(
   selectedClass: ClassRoom,
   students: Student[],
   subjects: CurriculumSubject[],
-  grades: GradeRecord[]
+  grades: GradeRecord[],
+  pedagogicalConfig?: PedagogicalEvaluationConfig
 ): ConsolidatedPautaRow[] {
   const subCode = selectedClass.subsystemCode || 'primario_geral';
   const hasExamAndRecourse = isExamAndRecourseEligible(subCode, selectedClass.gradeLevel);
-  const scaleConfig = getGradingScaleConfig(subCode);
 
   return students.map((stu) => {
     const subjectSummaries = subjects.map((sub) => {
@@ -164,7 +190,8 @@ export function buildConsolidatedPautaRows(
       const summary = computeAnnualSubjectSummary(
         stuSubGrades,
         subCode,
-        hasExamAndRecourse
+        hasExamAndRecourse,
+        pedagogicalConfig
       );
       return {
         subjectId: sub.id,
@@ -177,11 +204,15 @@ export function buildConsolidatedPautaRows(
       };
     });
 
-    // A condição para aprovação, reprovação e recurso depende estritamente de todas as MFD (positivas ou negativas)
+    // A condição para aprovação, reprovação, retenção e recurso aplica as configurações pedagógicas da escola
     const resumo = evaluateOutcomeFromScores(
-      subjectSummaries.map((s) => s.mfd),
-      scaleConfig.passingThreshold,
-      scaleConfig.recourseThreshold
+      subjectSummaries.map((s, idx) => ({
+        mf: s.mfd,
+        isTerminalExam: subjects[idx]?.isTerminalExam
+      })),
+      hasExamAndRecourse,
+      subCode,
+      pedagogicalConfig
     );
 
     return {
@@ -203,7 +234,7 @@ export const ConsolidatedPautaView: React.FC<ConsolidatedPautaViewProps> = ({
 }) => {
   const subCode = selectedClass.subsystemCode || 'primario_geral';
   const hasExamAndRecourse = isExamAndRecourseEligible(subCode, selectedClass.gradeLevel);
-  const scaleConfig = getGradingScaleConfig(subCode);
+  const scaleConfig = getGradingScaleConfig(subCode, currentInstitution.pedagogicalConfig);
   const threshold = scaleConfig.passingThreshold;
 
   // Por defeito, a Pauta exibe sempre MT1, MT2, MT3 e MFD (ou EXAME (EN), RECURSO (REC), MFD) vindos das Mini-Pautas.
@@ -212,16 +243,38 @@ export const ConsolidatedPautaView: React.FC<ConsolidatedPautaViewProps> = ({
   const activeTrimestralDetail = selectedPeriod !== 'anual' && showTrimestralDetail;
 
   const annualRows = useMemo(
-    () => buildConsolidatedPautaRows(selectedClass, students, subjects, grades),
-    [selectedClass, students, subjects, grades]
+    () =>
+      buildConsolidatedPautaRows(
+        selectedClass,
+        students,
+        subjects,
+        grades,
+        currentInstitution.pedagogicalConfig
+      ),
+    [selectedClass, students, subjects, grades, currentInstitution.pedagogicalConfig]
   );
 
   const trimestralRows = useMemo(
     () =>
       selectedPeriod !== 'anual' && activeTrimestralDetail
-        ? buildTrimestralPautaRows(selectedClass, students, subjects, grades, selectedPeriod)
+        ? buildTrimestralPautaRows(
+            selectedClass,
+            students,
+            subjects,
+            grades,
+            selectedPeriod,
+            currentInstitution.pedagogicalConfig
+          )
         : [],
-    [activeTrimestralDetail, selectedClass, students, subjects, grades, selectedPeriod]
+    [
+      activeTrimestralDetail,
+      selectedClass,
+      students,
+      subjects,
+      grades,
+      selectedPeriod,
+      currentInstitution.pedagogicalConfig
+    ]
   );
 
   const formatScore = (val?: number) => {
@@ -427,12 +480,15 @@ export const ConsolidatedPautaView: React.FC<ConsolidatedPautaViewProps> = ({
                     ))}
 
                     <td
+                      title={row.resumo.reason}
                       className={`px-1.5 py-0.5 text-center border border-slate-300 font-bold whitespace-nowrap ${
                         row.resumo.estado === 'Aprovado'
                           ? 'text-black'
                           : row.resumo.estado === 'Recurso'
                           ? 'text-amber-700'
-                          : row.resumo.estado === 'Reprovado'
+                          : row.resumo.estado === 'Reprovado' ||
+                            row.resumo.estado === 'Retido' ||
+                            row.resumo.estado === 'Não Transita'
                           ? 'text-red-600'
                           : 'text-slate-400 font-normal'
                       }`}
@@ -598,12 +654,15 @@ export const ConsolidatedPautaView: React.FC<ConsolidatedPautaViewProps> = ({
                     ))}
 
                     <td
+                      title={row.resumo.reason}
                       className={`px-1.5 py-0.5 text-center border border-slate-300 font-bold whitespace-nowrap ${
                         row.resumo.estado === 'Aprovado'
                           ? 'text-black'
                           : row.resumo.estado === 'Recurso'
                           ? 'text-amber-700'
-                          : row.resumo.estado === 'Reprovado'
+                          : row.resumo.estado === 'Reprovado' ||
+                            row.resumo.estado === 'Retido' ||
+                            row.resumo.estado === 'Não Transita'
                           ? 'text-red-600'
                           : 'text-slate-400 font-normal'
                       }`}

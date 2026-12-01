@@ -33,7 +33,8 @@ import {
   Headphones,
   Megaphone,
   HeartHandshake,
-  ListChecks
+  ListChecks,
+  Sliders
 } from 'lucide-react';
 import { Institution, UserRole, UserProfile } from '../types';
 
@@ -713,6 +714,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <div className="flex items-center gap-3 min-w-0">
                   <Settings className={iconClass(currentTab === 'school_settings')} />
                   <span className="truncate">Configurações</span>
+                </div>
+              </button>
+
+              <button
+                onClick={() => handleTabClick('pedagogical_settings')}
+                className={navItemClass(currentTab === 'pedagogical_settings')}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <Sliders className={iconClass(currentTab === 'pedagogical_settings')} />
+                  <span className="truncate">Config. Pedagógicas</span>
                 </div>
               </button>
 

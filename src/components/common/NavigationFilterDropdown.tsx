@@ -1769,6 +1769,18 @@ export const NavigationFilterDropdown: React.FC<NavigationFilterDropdownProps> =
           payload: { tab: 'school_settings' }
         },
         {
+          id: 'adm-mod-pedagogical-settings',
+          functionalityId: 'docentes_gestao',
+          sectionLabel: 'Administração, Relatórios & Ferramentas',
+          title: 'Configurações Pedagógicas (Aprovação, Recurso & Retenção)',
+          subtitle: 'Definir n.º de disciplinas para recurso, negativa mínima e retenção',
+          badge: 'Admin Escolar',
+          badgeTone: 'emerald',
+          icon: <Award className="w-4 h-4 text-emerald-600" />,
+          keywords: 'configuracoes pedagogicas recurso negativa minima aprovacao reprovacao retencao',
+          payload: { tab: 'pedagogical_settings' }
+        },
+        {
           id: 'adm-mod-mem',
           functionalityId: 'docentes_gestao',
           sectionLabel: 'Administração, Relatórios & Ferramentas',

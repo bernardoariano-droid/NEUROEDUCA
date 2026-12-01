@@ -6,7 +6,14 @@
  */
 
 import { OFFICIAL_CURRICULUM_PLANS } from '../data/angolaCurriculum';
-import { CurriculumSubject, EducationSubsystemCode, GradeRecord, SchoolSubject } from '../types';
+import {
+  CurriculumSubject,
+  DEFAULT_PEDAGOGICAL_CONFIG,
+  EducationSubsystemCode,
+  GradeRecord,
+  PedagogicalEvaluationConfig,
+  SchoolSubject
+} from '../types';
 
 export const MULTIDISCIPLINARY_SUBSYSTEMS: EducationSubsystemCode[] = [
   'secundario_geral_1',
@@ -47,17 +54,89 @@ export interface GradingScaleConfig {
   isPrimaryScale: boolean;
 }
 
+export function resolvePedagogicalConfig(
+  customConfig?: PedagogicalEvaluationConfig
+): PedagogicalEvaluationConfig {
+  const merged: PedagogicalEvaluationConfig = {
+    ...DEFAULT_PEDAGOGICAL_CONFIG,
+    ...(customConfig || {})
+  };
+
+  const clamp = (val: number, min: number, max: number) =>
+    Number.isFinite(val) ? Math.min(max, Math.max(min, val)) : min;
+
+  const primaryPassingGrade = clamp(merged.primaryPassingGrade, 1, 10);
+  const primaryRecourseMinGrade = clamp(
+    merged.primaryRecourseMinGrade,
+    0,
+    primaryPassingGrade
+  );
+
+  const secondaryPassingGrade = clamp(merged.secondaryPassingGrade, 1, 20);
+  const secondaryRecourseMinGrade = clamp(
+    merged.secondaryRecourseMinGrade,
+    0,
+    secondaryPassingGrade
+  );
+
+  const superiorPassingGrade = clamp(
+    merged.superiorPassingGrade ?? DEFAULT_PEDAGOGICAL_CONFIG.superiorPassingGrade ?? 10,
+    1,
+    20
+  );
+  const superiorRecourseMinGrade = clamp(
+    merged.superiorRecourseMinGrade ?? DEFAULT_PEDAGOGICAL_CONFIG.superiorRecourseMinGrade ?? 7,
+    0,
+    superiorPassingGrade
+  );
+
+  const maxRecourseSubjects = Math.max(0, Math.round(merged.maxRecourseSubjects));
+  const retentionMinNegativesCount = Math.max(1, Math.round(merged.retentionMinNegativesCount));
+
+  return {
+    ...merged,
+    maxRecourseSubjects,
+    primaryPassingGrade,
+    primaryRecourseMinGrade,
+    secondaryPassingGrade,
+    secondaryRecourseMinGrade,
+    superiorPassingGrade,
+    superiorRecourseMinGrade,
+    retentionMinNegativesCount,
+    primaryMinOverallAverage: clamp(merged.primaryMinOverallAverage ?? primaryPassingGrade, 0, 10),
+    secondaryMinOverallAverage: clamp(merged.secondaryMinOverallAverage ?? 10, 0, 20)
+  };
+}
+
+export function getRetentionDecisionLabel(
+  customConfig?: PedagogicalEvaluationConfig
+): 'Não Transita' | 'Retido' | 'Reprovado' {
+  const mode = customConfig?.retentionLabelMode || 'nao_transita';
+  if (mode === 'retido') return 'Retido';
+  if (mode === 'reprovado') return 'Reprovado';
+  return 'Não Transita';
+}
+
+export function isRetentionDecision(decision?: string): boolean {
+  return decision === 'Não Transita' || decision === 'Retido' || decision === 'Reprovado';
+}
+
 /**
- * Retorna a escala oficial conforme o nível de ensino:
- * - Ensino Primário (primario_geral): 0 a 10 valores (aprovação ≥ 5.0)
- * - Ensino Secundário ao Ensino Superior: 0 a 20 valores (≥ 9.5 Secundário/Técnico/Pedagógico/Adultos; ≥ 10.0 Superior)
+ * Retorna a escala oficial conforme o nível de ensino e as regras pedagógicas da escola:
+ * - Ensino Primário (primario_geral): 0 a 10 valores (padrão MED ≥ 5.0)
+ * - Ensino Secundário ao Ensino Superior: 0 a 20 valores (padrão ≥ 9.5 Secundário/Técnico/Pedagógico/Adultos; ≥ 10.0 Superior)
  */
-export function getGradingScaleConfig(subsystemCode?: string): GradingScaleConfig {
+export function getGradingScaleConfig(
+  subsystemCode?: string,
+  customConfig?: PedagogicalEvaluationConfig
+): GradingScaleConfig {
+  const cfg = resolvePedagogicalConfig(customConfig);
+
   if (subsystemCode === 'primario_geral') {
     return {
       maxScale: 10,
-      passingThreshold: 5.0,
-      recourseThreshold: 3.5,
+      passingThreshold: cfg.primaryPassingGrade,
+      recourseThreshold: cfg.primaryRecourseMinGrade,
       veryGoodThreshold: 8.5,
       goodThreshold: 7.0,
       scaleLabel: '0 a 10 valores',
@@ -68,8 +147,8 @@ export function getGradingScaleConfig(subsystemCode?: string): GradingScaleConfi
   if (subsystemCode === 'superior') {
     return {
       maxScale: 20,
-      passingThreshold: 10.0,
-      recourseThreshold: 7.0,
+      passingThreshold: cfg.superiorPassingGrade ?? 10.0,
+      recourseThreshold: cfg.superiorRecourseMinGrade ?? 7.0,
       veryGoodThreshold: 17.0,
       goodThreshold: 14.0,
       scaleLabel: '0 a 20 valores',
@@ -79,8 +158,8 @@ export function getGradingScaleConfig(subsystemCode?: string): GradingScaleConfi
 
   return {
     maxScale: 20,
-    passingThreshold: 9.5,
-    recourseThreshold: 7.0,
+    passingThreshold: cfg.secondaryPassingGrade,
+    recourseThreshold: cfg.secondaryRecourseMinGrade,
     veryGoodThreshold: 17.0,
     goodThreshold: 14.0,
     scaleLabel: '0 a 20 valores',
@@ -103,7 +182,7 @@ export interface EvaluationResult {
   finalGrade?: number; // MF
   isApproved: boolean;
   needsRecourse: boolean;
-  statusLabel: 'Aprovado' | 'Reprovado' | 'Recurso' | 'Transita' | 'Não Transita' | 'Pendente';
+  statusLabel: 'Aprovado' | 'Reprovado' | 'Retido' | 'Recurso' | 'Transita' | 'Não Transita' | 'Pendente';
   scale: string;
 }
 
@@ -119,7 +198,7 @@ export interface AnnualSubjectSummary {
   hasExamAndRecourse?: boolean;
   isApproved: boolean;
   needsRecourse: boolean;
-  statusLabel: 'Transita' | 'Recurso' | 'Não Transita' | 'Aprovado' | 'Reprovado' | 'Pendente';
+  statusLabel: 'Transita' | 'Recurso' | 'Não Transita' | 'Aprovado' | 'Reprovado' | 'Retido' | 'Pendente';
 }
 
 export interface CouncilDecisionResult {
@@ -128,7 +207,8 @@ export interface CouncilDecisionResult {
   negativesCount: number;
   evaluatedCount: number;
   totalSubjects: number;
-  decision: 'Transita' | 'Admitido a Exame' | 'Recurso' | 'Não Transita' | 'Em Curso';
+  decision: 'Transita' | 'Admitido a Exame' | 'Recurso' | 'Não Transita' | 'Retido' | 'Reprovado' | 'Em Curso';
+  decisionReason?: string;
 }
 
 export interface MedGenderStats {
@@ -425,12 +505,13 @@ export function calculateFinalGrade(
 }
 
 /**
- * Avalia o resultado com base no subsistema (0-10 no Primário; 0-20 do Secundário ao Superior)
+ * Avalia o resultado com base no subsistema e nas configurações pedagógicas da escola
  */
 export function evaluateStudentResult(
   subsystemCode: string,
   finalGrade?: number,
-  gradeLevel?: string
+  _gradeLevel?: string,
+  customConfig?: PedagogicalEvaluationConfig
 ): EvaluationResult {
   if (subsystemCode === 'pre_escolar' || subsystemCode === 'centro_infantil') {
     return {
@@ -441,7 +522,8 @@ export function evaluateStudentResult(
     };
   }
 
-  const cfg = getGradingScaleConfig(subsystemCode);
+  const resolved = resolvePedagogicalConfig(customConfig);
+  const cfg = getGradingScaleConfig(subsystemCode, resolved);
   const scaleText =
     subsystemCode === 'superior' ? '0 a 20 valores (Créditos ECTS)' : cfg.scaleLabel;
 
@@ -454,6 +536,10 @@ export function evaluateStudentResult(
     };
   }
 
+  const canGoToRecourse =
+    resolved.maxRecourseSubjects > 0 &&
+    (!resolved.immediateRetentionOnSevereNegative || finalGrade >= cfg.recourseThreshold);
+
   if (subsystemCode === 'superior') {
     if (finalGrade >= cfg.passingThreshold) {
       return {
@@ -462,7 +548,7 @@ export function evaluateStudentResult(
         statusLabel: 'Aprovado',
         scale: scaleText
       };
-    } else if (finalGrade >= cfg.recourseThreshold) {
+    } else if (canGoToRecourse && finalGrade >= cfg.recourseThreshold) {
       return {
         isApproved: false,
         needsRecourse: true,
@@ -473,7 +559,7 @@ export function evaluateStudentResult(
       return {
         isApproved: false,
         needsRecourse: false,
-        statusLabel: 'Reprovado',
+        statusLabel: resolved.retentionLabelMode === 'retido' ? 'Retido' : 'Reprovado',
         scale: scaleText
       };
     }
@@ -486,7 +572,7 @@ export function evaluateStudentResult(
       statusLabel: 'Transita',
       scale: scaleText
     };
-  } else if (finalGrade >= cfg.recourseThreshold) {
+  } else if (canGoToRecourse && finalGrade >= cfg.recourseThreshold) {
     return {
       isApproved: false,
       needsRecourse: true,
@@ -497,7 +583,7 @@ export function evaluateStudentResult(
     return {
       isApproved: false,
       needsRecourse: false,
-      statusLabel: 'Não Transita',
+      statusLabel: getRetentionDecisionLabel(resolved),
       scale: scaleText
     };
   }
@@ -513,7 +599,8 @@ export function calculateExamAndRecourseMF(
   en: number | undefined,
   rec: number | undefined,
   subsystemCode: string,
-  hasExamAndRecourse: boolean
+  hasExamAndRecourse: boolean,
+  customConfig?: PedagogicalEvaluationConfig
 ): { mf?: number; mfAfterEN?: number; isEligibleForREC: boolean } {
   const roundedCap = roundGradeExcessOrDefect(cap);
   if (!hasExamAndRecourse) {
@@ -524,7 +611,9 @@ export function calculateExamAndRecourseMF(
     };
   }
 
-  const threshold = getGradingScaleConfig(subsystemCode).passingThreshold;
+  const resolved = resolvePedagogicalConfig(customConfig);
+  const cfg = getGradingScaleConfig(subsystemCode, resolved);
+  const threshold = cfg.passingThreshold;
   const capWeight = subsystemCode === 'superior' ? 0.5 : 0.4;
   const examWeight = subsystemCode === 'superior' ? 0.5 : 0.6;
 
@@ -540,7 +629,11 @@ export function calculateExamAndRecourseMF(
     mfAfterEN = combine(roundedCap, en);
   }
 
-  const isEligibleForREC = mfAfterEN === undefined || mfAfterEN < threshold;
+  const isEligibleForREC =
+    resolved.maxRecourseSubjects > 0 &&
+    (mfAfterEN === undefined ||
+      (mfAfterEN < threshold &&
+        (!resolved.immediateRetentionOnSevereNegative || mfAfterEN >= cfg.recourseThreshold)));
 
   let mf = mfAfterEN;
   if (rec !== undefined && !isNaN(rec)) {
@@ -560,7 +653,8 @@ export function calculateExamAndRecourseMF(
 export function computeAnnualSubjectSummary(
   studentSubjectGrades: GradeRecord[],
   subsystemCode: string,
-  hasExamAndRecourse: boolean
+  hasExamAndRecourse: boolean,
+  customConfig?: PedagogicalEvaluationConfig
 ): AnnualSubjectSummary {
   const g1 = studentSubjectGrades.find((g) => g.period === '1_trimestre');
   const g2 = studentSubjectGrades.find((g) => g.period === '2_trimestre');
@@ -576,13 +670,20 @@ export function computeAnnualSubjectSummary(
   const en = hasExamAndRecourse ? (gAnual?.examNormal ?? gAnual?.examScore) : undefined;
   const rec = hasExamAndRecourse ? gAnual?.examRecourse : undefined;
 
-  const calc = calculateExamAndRecourseMF(cap, en, rec, subsystemCode, hasExamAndRecourse);
+  const calc = calculateExamAndRecourseMF(
+    cap,
+    en,
+    rec,
+    subsystemCode,
+    hasExamAndRecourse,
+    customConfig
+  );
   let mf = calc.mf;
   if (mf === undefined && gAnual?.finalGrade !== undefined && !hasExamAndRecourse) {
     mf = roundGradeExcessOrDefect(gAnual.finalGrade);
   }
 
-  const evalRes = evaluateStudentResult(subsystemCode, mf);
+  const evalRes = evaluateStudentResult(subsystemCode, mf, undefined, customConfig);
   return {
     mt1,
     mt2,
@@ -600,12 +701,13 @@ export function computeAnnualSubjectSummary(
 }
 
 /**
- * Deliberação oficial do Conselho de Notas (MED Angola) para a Pauta Final da Turma
+ * Deliberação do Conselho de Notas (MED Angola + Configurações Pedagógicas da Escola) para a Pauta Final
  */
 export function evaluateAnnualCouncilDecision(
   subjectFinals: Array<{ mf?: number; isTerminalExam?: boolean }>,
   hasTerminalExam: boolean,
-  subsystemCode: string
+  subsystemCode: string,
+  customConfig?: PedagogicalEvaluationConfig
 ): CouncilDecisionResult {
   const totalSubjects = subjectFinals.length;
 
@@ -615,7 +717,8 @@ export function evaluateAnnualCouncilDecision(
       negativesCount: 0,
       evaluatedCount: totalSubjects,
       totalSubjects,
-      decision: 'Transita'
+      decision: 'Transita',
+      decisionReason: 'Avaliação qualitativa de desenvolvimento integral.'
     };
   }
 
@@ -628,11 +731,13 @@ export function evaluateAnnualCouncilDecision(
       negativesCount: 0,
       evaluatedCount: 0,
       totalSubjects,
-      decision: 'Em Curso'
+      decision: 'Em Curso',
+      decisionReason: 'Aguarda lançamento das classificações.'
     };
   }
 
-  const cfg = getGradingScaleConfig(subsystemCode);
+  const resolved = resolvePedagogicalConfig(customConfig);
+  const cfg = getGradingScaleConfig(subsystemCode, resolved);
   const threshold = cfg.passingThreshold;
   const sum = evaluated.reduce((acc, s) => acc + (s.mf || 0), 0);
   const overallAverage = Math.round((sum / evaluatedCount) * 10) / 10;
@@ -641,14 +746,47 @@ export function evaluateAnnualCouncilDecision(
   const negatives = evaluated.filter((s) => (s.mf || 0) < threshold);
   const negativesCount = negatives.length;
 
-  let decision: CouncilDecisionResult['decision'] = 'Transita';
+  const minOverallRequired = cfg.isPrimaryScale
+    ? resolved.primaryMinOverallAverage ?? threshold
+    : resolved.secondaryMinOverallAverage ?? threshold;
+  const meetsOverallAverage =
+    !resolved.enableMinOverallAverageForApproval || overallAverage >= minOverallRequired;
+  const hasSevereNegative = negatives.some((s) => (s.mf || 0) < cfg.recourseThreshold);
+  const retentionLabel = getRetentionDecisionLabel(resolved);
 
-  if (negativesCount === 0) {
+  let decision: CouncilDecisionResult['decision'] = 'Transita';
+  let decisionReason = '';
+
+  if (negativesCount === 0 && meetsOverallAverage) {
     decision = 'Transita';
-  } else if (negativesCount <= 2 && negatives.every((s) => (s.mf || 0) >= cfg.recourseThreshold)) {
-    decision = hasTerminalExam ? 'Admitido a Exame' : 'Recurso';
+    decisionReason = `Todas as ${evaluatedCount} disciplina(s) avaliadas com nota ≥ ${threshold.toFixed(1)} val.`;
+  } else if (
+    resolved.allowApprovalWithSingleNegative &&
+    negativesCount === 1 &&
+    !hasSevereNegative &&
+    meetsOverallAverage &&
+    overallAverage >= threshold
+  ) {
+    decision = 'Transita';
+    decisionReason = `Aprovação autorizada pela regra escolar com 1 negativa (≥ ${cfg.recourseThreshold.toFixed(1)} val.) e média global de ${overallAverage.toFixed(1)} val.`;
+  } else if (negativesCount === 0 && !meetsOverallAverage) {
+    decision = retentionLabel;
+    decisionReason = `Média global (${overallAverage.toFixed(1)} val.) inferior à média mínima de aprovação (${minOverallRequired.toFixed(1)} val.).`;
+  } else if (negativesCount >= resolved.retentionMinNegativesCount) {
+    decision = retentionLabel;
+    decisionReason = `${negativesCount} disciplina(s) negativa(s) atinge(m) o critério de retenção (≥ ${resolved.retentionMinNegativesCount}).`;
+  } else if (resolved.immediateRetentionOnSevereNegative && hasSevereNegative) {
+    decision = retentionLabel;
+    decisionReason = `Classificação inferior à negativa mínima (${cfg.recourseThreshold.toFixed(1)} val.) determina retenção directa.`;
+  } else if (negativesCount > resolved.maxRecourseSubjects) {
+    decision = retentionLabel;
+    decisionReason =
+      resolved.maxRecourseSubjects === 0
+        ? 'Regulamento escolar configurado sem época de recurso (reprovação com negativa).'
+        : `${negativesCount} negativa(s) excede(m) o limite de ${resolved.maxRecourseSubjects} disciplina(s) para Recurso.`;
   } else {
-    decision = 'Não Transita';
+    decision = hasTerminalExam ? 'Admitido a Exame' : 'Recurso';
+    decisionReason = `${negativesCount} disciplina(s) negativa(s) dentro do limite de ${resolved.maxRecourseSubjects} para ${hasTerminalExam ? 'Exame / Recurso' : 'Recurso'} (≥ ${cfg.recourseThreshold.toFixed(1)} val.).`;
   }
 
   return {
@@ -657,7 +795,8 @@ export function evaluateAnnualCouncilDecision(
     negativesCount,
     evaluatedCount,
     totalSubjects,
-    decision
+    decision,
+    decisionReason
   };
 }
 
@@ -696,9 +835,13 @@ export function computeMedGenderStats(
 /**
  * Classificação qualitativa complementar segundo a escala oficial (0-10 Primário ou 0-20 Secundário/Superior)
  */
-export function getGradeQualitativeText(grade?: number, subsystemCode?: string): string {
+export function getGradeQualitativeText(
+  grade?: number,
+  subsystemCode?: string,
+  customConfig?: PedagogicalEvaluationConfig
+): string {
   if (grade === undefined || isNaN(grade)) return 'Pendente';
-  const cfg = getGradingScaleConfig(subsystemCode);
+  const cfg = getGradingScaleConfig(subsystemCode, customConfig);
   if (grade >= cfg.veryGoodThreshold) return 'Muito Bom';
   if (grade >= cfg.goodThreshold) return 'Bom';
   if (grade >= cfg.passingThreshold) return 'Suficiente';

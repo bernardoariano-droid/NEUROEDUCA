@@ -380,6 +380,7 @@ export default function App() {
       const allowedSchoolAdminTabs = [
         'dashboard',
         'school_settings',
+        'pedagogical_settings',
         'classes',
         'class_lists',
         'subjects',
@@ -1583,6 +1584,9 @@ export default function App() {
   };
 
   const handleUpdateInstitution = (updatedInst: Institution) => {
+    if (!isSchoolAdminRole && !isSuperAdminRole) {
+      return;
+    }
     const prevInst = institutions.find((i) => i.id === updatedInst.id);
     const updated = institutions.map((i) => (i.id === updatedInst.id ? updatedInst : i));
     setInstitutions(updated);
@@ -4115,12 +4119,15 @@ export default function App() {
                 />
               )}
 
-              {isSchoolAdminRole && currentTab === 'school_settings' && (
-                <SchoolSettings
-                  currentInstitution={currentInstitution}
-                  onUpdateInstitution={handleUpdateInstitution}
-                />
-              )}
+              {isSchoolAdminRole &&
+                (currentTab === 'school_settings' || currentTab === 'pedagogical_settings') && (
+                  <SchoolSettings
+                    currentInstitution={currentInstitution}
+                    onUpdateInstitution={handleUpdateInstitution}
+                    initialSection={currentTab === 'pedagogical_settings' ? 'pedagogical' : 'general'}
+                    currentUserName={currentUser?.fullName}
+                  />
+                )}
 
               {isSchoolAdminRole && currentTab === 'school_users' && (
                 <SchoolUsersManager

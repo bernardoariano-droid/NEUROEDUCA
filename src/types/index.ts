@@ -65,6 +65,61 @@ export interface PsychopedagogicalInstitutionConfig {
   notes?: string;
 }
 
+export type PedagogicalRetentionLabelMode = 'nao_transita' | 'retido' | 'reprovado';
+
+export interface PedagogicalEvaluationConfig {
+  /** Quantidade máxima de disciplinas com negativa para que o aluno possa ir ao Recurso / Exame (0 = sem recurso) */
+  maxRecourseSubjects: number;
+  /** Nota mínima de aprovação na escala 0–10 (Ensino Primário) */
+  primaryPassingGrade: number;
+  /** Negativa mínima na escala 0–10 para ter direito ao Recurso no Ensino Primário */
+  primaryRecourseMinGrade: number;
+  /** Nota mínima de aprovação na escala 0–20 (Ensino Secundário / Técnico / Pedagógico / Adultos) */
+  secondaryPassingGrade: number;
+  /** Negativa mínima na escala 0–20 para ter direito ao Recurso no Secundário / Técnico / Pedagógico */
+  secondaryRecourseMinGrade: number;
+  /** Nota mínima de aprovação na escala 0–20 no Ensino Superior */
+  superiorPassingGrade?: number;
+  /** Negativa mínima na escala 0–20 para ter direito ao Recurso no Ensino Superior */
+  superiorRecourseMinGrade?: number;
+  /** Quantidade mínima de disciplinas negativas que determina Retenção / Reprovação directa */
+  retentionMinNegativesCount: number;
+  /** Se verdadeiro, qualquer nota abaixo da negativa mínima causa retenção/reprovação directa mesmo com poucas negativas */
+  immediateRetentionOnSevereNegative: boolean;
+  /** Condição de aprovação: permitir aprovação directa mesmo com 1 negativa (desde que >= negativa mínima e média global suficiente) */
+  allowApprovalWithSingleNegative?: boolean;
+  /** Exigir média global mínima adicional além da nota por disciplina para aprovação/transição */
+  enableMinOverallAverageForApproval?: boolean;
+  /** Média global mínima exigida para aprovação na escala 0–10 (Primário) */
+  primaryMinOverallAverage?: number;
+  /** Média global mínima exigida para aprovação na escala 0–20 (Secundário/Técnico/Superior) */
+  secondaryMinOverallAverage?: number;
+  /** Termo oficial aplicado nos boletins e pautas quando o aluno é retido */
+  retentionLabelMode?: PedagogicalRetentionLabelMode;
+  /** Observações regulamentares da direcção pedagógica */
+  notes?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export const DEFAULT_PEDAGOGICAL_CONFIG: PedagogicalEvaluationConfig = {
+  maxRecourseSubjects: 2,
+  primaryPassingGrade: 5.0,
+  primaryRecourseMinGrade: 3.5,
+  secondaryPassingGrade: 9.5,
+  secondaryRecourseMinGrade: 7.0,
+  superiorPassingGrade: 10.0,
+  superiorRecourseMinGrade: 7.0,
+  retentionMinNegativesCount: 3,
+  immediateRetentionOnSevereNegative: true,
+  allowApprovalWithSingleNegative: false,
+  enableMinOverallAverageForApproval: false,
+  primaryMinOverallAverage: 5.0,
+  secondaryMinOverallAverage: 10.0,
+  retentionLabelMode: 'nao_transita',
+  notes: ''
+};
+
 export interface Institution {
   id: string;
   code: string;
@@ -90,6 +145,7 @@ export interface Institution {
   subsystems: EducationSubsystemCode[];
   features?: InstitutionFeatures;
   psychopedagogicalConfig?: PsychopedagogicalInstitutionConfig;
+  pedagogicalConfig?: PedagogicalEvaluationConfig;
   status: InstitutionStatus;
   maxClasses: number;
   currentClassesCount: number;
@@ -346,7 +402,7 @@ export interface GradeRecord {
   finalGrade?: number; // Média Final
   qualitativeAssessment?: string; // Para pré-escolar ou parecer descritivo
   developmentStatus?: 'Excelente' | 'Muito Bom' | 'Bom' | 'Suficiente' | 'Em Desenvolvimento';
-  resultStatus?: 'Aprovado' | 'Reprovado' | 'Recurso' | 'Transita' | 'Não Transita' | 'Pendente';
+  resultStatus?: 'Aprovado' | 'Reprovado' | 'Retido' | 'Recurso' | 'Transita' | 'Não Transita' | 'Pendente';
   updatedAt: string;
 }
 

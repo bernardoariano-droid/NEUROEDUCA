@@ -37,7 +37,8 @@ import {
   getGradeQualitativeText,
   getGradingScaleConfig,
   resolveGradeTrimestralComponents,
-  formatRoundedGrade
+  formatRoundedGrade,
+  isRetentionDecision
 } from '../../utils/evaluationEngine';
 import { QrCodeView } from '../common/QrCodeView';
 import { OfficialDocumentHeader } from '../common/OfficialDocumentHeader';
@@ -217,7 +218,10 @@ export const DocumentCenter: React.FC<DocumentCenterProps> = ({
   const hasExamAndRecourse = activeStudent
     ? isExamAndRecourseEligible(activeStudent.subsystemCode, activeStudent.gradeLevel)
     : false;
-  const scaleConfig = getGradingScaleConfig(activeStudent?.subsystemCode);
+  const scaleConfig = getGradingScaleConfig(
+    activeStudent?.subsystemCode,
+    currentInstitution.pedagogicalConfig
+  );
   const passingThreshold = scaleConfig.passingThreshold;
   const recourseThreshold = scaleConfig.recourseThreshold;
 
@@ -237,7 +241,8 @@ export const DocumentCenter: React.FC<DocumentCenterProps> = ({
       const annual = computeAnnualSubjectSummary(
         subGrades,
         activeStudent.subsystemCode,
-        hasExamAndRecourse
+        hasExamAndRecourse,
+        currentInstitution.pedagogicalConfig
       );
       return {
         subject: sub,
@@ -252,7 +257,14 @@ export const DocumentCenter: React.FC<DocumentCenterProps> = ({
         annual
       };
     });
-  }, [officialSubjects, studentGrades, activeStudent, selectedPeriod, hasExamAndRecourse]);
+  }, [
+    officialSubjects,
+    studentGrades,
+    activeStudent,
+    selectedPeriod,
+    hasExamAndRecourse,
+    currentInstitution.pedagogicalConfig
+  ]);
 
   const pautaCouncilDecision = useMemo(() => {
     if (!activeStudent) {
@@ -271,9 +283,15 @@ export const DocumentCenter: React.FC<DocumentCenterProps> = ({
         isTerminalExam: r.subject.isTerminalExam
       })),
       hasExamAndRecourse,
-      activeStudent.subsystemCode
+      activeStudent.subsystemCode,
+      currentInstitution.pedagogicalConfig
     );
-  }, [consolidatedRows, activeStudent, hasExamAndRecourse]);
+  }, [
+    consolidatedRows,
+    activeStudent,
+    hasExamAndRecourse,
+    currentInstitution.pedagogicalConfig
+  ]);
 
   const councilDecision = useMemo(() => {
     if (!activeStudent) {
@@ -296,9 +314,16 @@ export const DocumentCenter: React.FC<DocumentCenterProps> = ({
     return evaluateAnnualCouncilDecision(
       items,
       false,
-      activeStudent.subsystemCode
+      activeStudent.subsystemCode,
+      currentInstitution.pedagogicalConfig
     );
-  }, [consolidatedRows, activeStudent, selectedPeriod, pautaCouncilDecision]);
+  }, [
+    consolidatedRows,
+    activeStudent,
+    selectedPeriod,
+    pautaCouncilDecision,
+    currentInstitution.pedagogicalConfig
+  ]);
 
   const docSubsystemOptions = useMemo<FunctionalDropdownOption[]>(() => {
     const codes = Array.from(new Set(visibleStudents.map((s) => s.subsystemCode)));
@@ -939,7 +964,7 @@ export const DocumentCenter: React.FC<DocumentCenterProps> = ({
                           <td className={`p-2 text-center font-mono ${pautaCouncilDecision.overallAverage === undefined ? 'text-slate-400' : pautaCouncilDecision.overallAverage < passingThreshold ? 'text-red-600' : 'text-black'}`}>
                             {pautaCouncilDecision.overallAverage !== undefined ? pautaCouncilDecision.overallAverage.toFixed(1) : '--'}
                           </td>
-                          <td className={`p-2 text-center text-[11px] uppercase ${pautaCouncilDecision.decision === 'Transita' ? 'text-black' : pautaCouncilDecision.decision === 'Não Transita' ? 'text-red-600' : 'text-amber-700'}`}>
+                          <td className={`p-2 text-center text-[11px] uppercase ${pautaCouncilDecision.decision === 'Transita' ? 'text-black' : isRetentionDecision(pautaCouncilDecision.decision) ? 'text-red-600' : 'text-amber-700'}`}>
                             {pautaCouncilDecision.decision}
                           </td>
                         </tr>
@@ -1040,7 +1065,7 @@ export const DocumentCenter: React.FC<DocumentCenterProps> = ({
                             <td className={`p-2 text-center font-mono ${councilDecision.overallAverage === undefined ? 'text-slate-400' : councilDecision.overallAverage < passingThreshold ? 'text-red-600' : 'text-black'}`}>
                               {councilDecision.overallAverage !== undefined ? councilDecision.overallAverage.toFixed(1) : '--'}
                             </td>
-                            <td className={`p-2 text-center text-[11px] uppercase ${councilDecision.decision === 'Transita' ? 'text-black' : councilDecision.decision === 'Não Transita' ? 'text-red-600' : 'text-amber-700'}`}>{councilDecision.decision}</td>
+                            <td className={`p-2 text-center text-[11px] uppercase ${councilDecision.decision === 'Transita' ? 'text-black' : isRetentionDecision(councilDecision.decision) ? 'text-red-600' : 'text-amber-700'}`}>{councilDecision.decision}</td>
                           </tr>
                         </tfoot>
                       </table>
@@ -1051,7 +1076,7 @@ export const DocumentCenter: React.FC<DocumentCenterProps> = ({
                 <div className="p-3 bg-slate-50 border border-slate-300 rounded text-xs text-left">
                   <strong>Assiduidade &amp; Deliberação:</strong> Assiduidade regular (96.8% de presenças). Positivas:{' '}
                   <strong>{councilDecision.positivesCount}</strong> · Negativas: <strong className={councilDecision.negativesCount > 0 ? 'text-red-600' : 'text-black'}>{councilDecision.negativesCount}</strong> · Situação:{' '}
-                  <strong className={`uppercase ${councilDecision.decision === 'Transita' ? 'text-black' : councilDecision.decision === 'Não Transita' ? 'text-red-600' : 'text-amber-700'}`}>{councilDecision.decision}</strong>.
+                  <strong className={`uppercase ${councilDecision.decision === 'Transita' ? 'text-black' : isRetentionDecision(councilDecision.decision) ? 'text-red-600' : 'text-amber-700'}`}>{councilDecision.decision}</strong>.
                 </div>
               </>
             )}
@@ -1093,7 +1118,7 @@ export const DocumentCenter: React.FC<DocumentCenterProps> = ({
                             {val !== undefined ? `${formatRoundedGrade(val)} Valores` : 'Em Curso'}
                           </td>
                           <td className="p-2 text-center border-r border-slate-300">
-                            {getGradeQualitativeText(val, activeStudent.subsystemCode)}
+                            {getGradeQualitativeText(val, activeStudent.subsystemCode, currentInstitution.pedagogicalConfig)}
                           </td>
                           <td className={`p-2 text-center font-bold ${val === undefined ? 'text-slate-400 font-normal' : val >= passingThreshold ? 'text-black' : 'text-red-600'}`}>
                             {val === undefined ? 'Pendente' : val >= passingThreshold ? 'Aprovado' : 'Não Aprovado'}
@@ -1108,8 +1133,8 @@ export const DocumentCenter: React.FC<DocumentCenterProps> = ({
                       <td className={`p-2 text-center font-mono ${councilDecision.overallAverage === undefined ? 'text-slate-400' : councilDecision.overallAverage < passingThreshold ? 'text-red-600' : 'text-black'}`}>
                         {councilDecision.overallAverage !== undefined ? `${councilDecision.overallAverage.toFixed(1)} Valores` : '--'}
                       </td>
-                      <td className="p-2 text-center">{getGradeQualitativeText(councilDecision.overallAverage, activeStudent.subsystemCode)}</td>
-                      <td className={`p-2 text-center uppercase ${councilDecision.decision === 'Transita' ? 'text-black' : councilDecision.decision === 'Não Transita' ? 'text-red-600' : 'text-amber-700'}`}>{councilDecision.decision}</td>
+                      <td className="p-2 text-center">{getGradeQualitativeText(councilDecision.overallAverage, activeStudent.subsystemCode, currentInstitution.pedagogicalConfig)}</td>
+                      <td className={`p-2 text-center uppercase ${councilDecision.decision === 'Transita' ? 'text-black' : isRetentionDecision(councilDecision.decision) ? 'text-red-600' : 'text-amber-700'}`}>{councilDecision.decision}</td>
                     </tr>
                   </tfoot>
                 </table>
@@ -1159,7 +1184,7 @@ export const DocumentCenter: React.FC<DocumentCenterProps> = ({
                           <td className={`p-2 text-center border-r border-slate-300 font-mono font-black ${annual.mf === undefined ? 'text-slate-400 font-normal' : annual.mf < passingThreshold ? 'text-red-600' : 'text-black'}`}>
                             {annual.mf !== undefined ? `${formatRoundedGrade(annual.mf)} Val.` : '--'}
                           </td>
-                          <td className="p-2 text-center font-semibold">{getGradeQualitativeText(annual.mf, activeStudent.subsystemCode)}</td>
+                          <td className="p-2 text-center font-semibold">{getGradeQualitativeText(annual.mf, activeStudent.subsystemCode, currentInstitution.pedagogicalConfig)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1170,7 +1195,7 @@ export const DocumentCenter: React.FC<DocumentCenterProps> = ({
                     <strong className={`font-mono text-sm ${councilDecision.overallAverage !== undefined && councilDecision.overallAverage < passingThreshold ? 'text-red-600' : 'text-black'}`}>
                       {councilDecision.overallAverage !== undefined ? `${councilDecision.overallAverage.toFixed(1)} Valores` : 'Em Apuramento'}
                     </strong>{' '}
-                    ({getGradeQualitativeText(councilDecision.overallAverage, activeStudent.subsystemCode)}) · Deliberação:{' '}
+                    ({getGradeQualitativeText(councilDecision.overallAverage, activeStudent.subsystemCode, currentInstitution.pedagogicalConfig)}) · Deliberação:{' '}
                     <strong className="uppercase">{councilDecision.decision}</strong>.
                   </p>
                 </div>

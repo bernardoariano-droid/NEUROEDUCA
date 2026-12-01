@@ -66,6 +66,7 @@ import {
 } from '../../utils/evaluationEngine';
 import { QrCodeView } from '../common/QrCodeView';
 import { OfficialDocumentHeader } from '../common/OfficialDocumentHeader';
+import { DualA5ReceiptSheet } from '../common/DualA5ReceiptSheet';
 import {
   FunctionalDropdownFilter,
   FunctionalDropdownOption
@@ -2328,9 +2329,11 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
           ========================================================= */}
       {showEnrollmentReceiptModal && (
         <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-xl w-full shadow-2xl overflow-hidden border border-[#dce7df] my-8">
-            <div className="bg-gradient-to-r from-[#067836] to-[#149a45] text-white p-3.5 flex items-center justify-between print:hidden">
-              <span className="font-bold text-xs uppercase">Comprovativo Oficial de Matrícula</span>
+          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden border border-[#dce7df]">
+            <div className="bg-gradient-to-r from-[#067836] to-[#149a45] text-white p-3.5 flex items-center justify-between print:hidden shrink-0">
+              <span className="font-bold text-xs uppercase">
+                Recibo Oficial de Matrícula · Folha A4 (2× A5: Aluno &amp; Escola)
+              </span>
               <button
                 onClick={() => setShowEnrollmentReceiptModal(false)}
                 className="text-white hover:text-white/80 cursor-pointer font-bold"
@@ -2339,69 +2342,36 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
               </button>
             </div>
 
-            <div
-              ref={enrollmentRef}
-              className="official-document-sheet p-6 space-y-4 bg-white text-black"
-              id="printable-enrollment"
-            >
-              <div className="text-center space-y-1 border-b-2 border-slate-800 pb-3">
-                <OfficialDocumentHeader
+            <div className="overflow-y-auto p-3 sm:p-5 bg-slate-100 flex-1">
+              <div ref={enrollmentRef} id="printable-enrollment">
+                <DualA5ReceiptSheet
+                  kind="matricula"
                   institution={currentInstitution}
-                  insigniaClassName="h-14 w-auto mx-auto object-contain"
-                  extraMeta={
-                    <div className="text-xs font-bold uppercase pt-1">
-                      RECIBO E COMPROVATIVO OFICIAL DE MATRÍCULA · ANO LECTIVO 2026/2027
-                    </div>
+                  receiptNumber={enrollmentFeeData.receiptNum}
+                  studentName={selectedStudent.fullName}
+                  studentProcessNumber={selectedStudent.processNumber}
+                  gradeLevel={selectedStudent.gradeLevel}
+                  className={selectedStudent.className}
+                  courseName={selectedStudent.courseName}
+                  shift={selectedStudent.shift}
+                  guardianName={selectedStudent.guardianName}
+                  guardianPhone={selectedStudent.guardianPhone}
+                  academicYear={selectedStudent.academicYear || '2026/2027'}
+                  amountAoa={enrollmentFeeData.feeAmount}
+                  description="Taxa de Matrícula / Confirmação"
+                  paymentStatusLabel={
+                    enrollmentFeeData.isPaid ? 'LIQUIDADO' : 'PENDENTE NA TESOURARIA'
                   }
+                  isPaid={enrollmentFeeData.isPaid}
+                  paymentMethod="Tesouraria / Multicaixa"
+                  dateText={enrollmentFeeData.paymentDate}
+                  qrValue={`MATRICULA-${selectedStudent.processNumber}-${enrollmentFeeData.receiptNum}`}
+                  verificationCode={enrollmentFeeData.validationCode}
                 />
-              </div>
-
-              <div className="border border-slate-300 rounded p-4 space-y-2 text-xs">
-                <div className="grid grid-cols-2 gap-2">
-                  <div><strong>Estudante:</strong> {selectedStudent.fullName}</div>
-                  <div><strong>N.º Processo:</strong> {selectedStudent.processNumber}</div>
-                  <div><strong>Classe / Curso:</strong> {selectedStudent.gradeLevel} {selectedStudent.courseName ? `- ${selectedStudent.courseName}` : ''}</div>
-                  <div><strong>Turma / Turno:</strong> {selectedStudent.className} ({selectedStudent.shift})</div>
-                  <div><strong>Encarregado(a):</strong> {selectedStudent.guardianName}</div>
-                  <div><strong>Telefone:</strong> {selectedStudent.guardianPhone}</div>
-                  <div><strong>Recibo N.º:</strong> <span className="font-mono text-[#0073b7] font-bold">{enrollmentFeeData.receiptNum}</span></div>
-                  <div><strong>Taxa de Matrícula:</strong> <span className="font-bold">{formatKwanza(enrollmentFeeData.feeAmount)}</span></div>
-                  <div>
-                    <strong>Estado do Pagamento:</strong>{' '}
-                    <span className={enrollmentFeeData.isPaid ? 'text-emerald-700 font-black' : 'text-amber-700 font-black'}>
-                      {enrollmentFeeData.isPaid ? 'LIQUIDADO' : 'PENDENTE NA TESOURARIA'}
-                    </span>
-                  </div>
-                  <div><strong>Data de Confirmação:</strong> {enrollmentFeeData.paymentDate}</div>
-                </div>
-              </div>
-
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded text-center text-xs text-slate-600">
-                <div className="font-mono font-bold text-slate-800">CÓDIGO DE AUTENTICIDADE: {enrollmentFeeData.validationCode}</div>
-                <div className="text-[10px] text-slate-400 mt-1">
-                  Documento processado pelo Sistema de Gestão Escolar NEUROEDUCA. Válido sem emendas ou rasuras.
-                </div>
-              </div>
-
-              <div className="text-right text-[11px] text-slate-600 pt-1">
-                {currentInstitution.municipality || currentInstitution.province || 'Angola'}
-                {currentInstitution.municipality && currentInstitution.province
-                  ? `, ${currentInstitution.province}`
-                  : ''}
-                , aos {formatAngolaDate(new Date())}
-              </div>
-
-              <div className="flex justify-between pt-5 text-[11px] text-center">
-                <div className="w-48 border-t border-slate-400 pt-1">
-                  A Secretaria Geral
-                </div>
-                <div className="w-48 border-t border-slate-400 pt-1">
-                  O Director Geral
-                </div>
               </div>
             </div>
 
-            <div className="bg-slate-100 p-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 print:hidden">
+            <div className="bg-slate-100 p-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 print:hidden shrink-0">
               <button
                 onClick={() => setShowEnrollmentReceiptModal(false)}
                 className="px-3 py-1.5 rounded text-xs font-bold text-slate-600 hover:bg-slate-200 cursor-pointer"
@@ -2410,9 +2380,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
               </button>
               <DocumentExportBar
                 targetRef={enrollmentRef}
-                filename={`Comprovativo_Matricula_${selectedStudent.processNumber}`}
-                documentTitle={`Comprovativo Matrícula - ${selectedStudent.fullName}`}
-                defaultFormat="A5"
+                filename={`Recibo_Matricula_${selectedStudent.processNumber}`}
+                documentTitle={`Recibo de Matrícula (2× A5 em A4) - ${selectedStudent.fullName}`}
+                defaultFormat="A4"
                 defaultOrientation="portrait"
                 compact
               />

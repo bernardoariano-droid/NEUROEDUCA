@@ -42,6 +42,7 @@ import {
 import { QrCodeView } from '../common/QrCodeView';
 import { OfficialDocumentHeader } from '../common/OfficialDocumentHeader';
 import { DocumentExportBar } from '../common/DocumentExportBar';
+import { DualA5ReceiptSheet } from '../common/DualA5ReceiptSheet';
 import {
   FunctionalDropdownFilter,
   FunctionalDropdownOption
@@ -121,7 +122,12 @@ export const DocumentCenter: React.FC<DocumentCenterProps> = ({
   );
 
   const [documentType, setDocumentType] = useState<
-    'declaracao_matricula' | 'declaracao_notas' | 'boletim_trimestral' | 'recibo_propina' | 'certificado'
+    | 'declaracao_matricula'
+    | 'declaracao_notas'
+    | 'boletim_trimestral'
+    | 'recibo_propina'
+    | 'recibo_matricula'
+    | 'certificado'
   >((initialDocType as any) || 'declaracao_matricula');
 
   const [selectedPeriod, setSelectedPeriod] = useState<
@@ -407,11 +413,19 @@ export const DocumentCenter: React.FC<DocumentCenterProps> = ({
       },
       {
         value: 'recibo_propina',
-        label: 'Recibo Oficial de Propinas',
-        description: 'Comprovativo financeiro de liquidação de propina',
+        label: 'Recibo Oficial de Pagamento (Propinas/Outros)',
+        description: 'Folha A4 dividida em 2× A5 (Via Aluno & Via Escola)',
         group: 'Certificação & Finanças',
-        badge: 'Financeiro',
+        badge: '2× A5 / A4',
         badgeTone: 'slate'
+      },
+      {
+        value: 'recibo_matricula',
+        label: 'Recibo Oficial de Matrícula',
+        description: 'Folha A4 dividida em 2× A5 (Via Aluno & Via Escola)',
+        group: 'Certificação & Finanças',
+        badge: '2× A5 / A4',
+        badgeTone: 'emerald'
       }
     ],
     [hasExamAndRecourse]
@@ -653,7 +667,11 @@ export const DocumentCenter: React.FC<DocumentCenterProps> = ({
             value={selectedPeriod}
             onChange={(val) => setSelectedPeriod(val as any)}
             options={periodDropdownOptions}
-            disabled={documentType === 'declaracao_matricula' || documentType === 'recibo_propina'}
+            disabled={
+              documentType === 'declaracao_matricula' ||
+              documentType === 'recibo_propina' ||
+              documentType === 'recibo_matricula'
+            }
             icon={<Calendar className="w-4 h-4 text-[#f5a623]" />}
             placeholder="Seleccionar período..."
           />
@@ -674,6 +692,100 @@ export const DocumentCenter: React.FC<DocumentCenterProps> = ({
       </div>
 
       {/* DOCUMENT PREVIEW */}
+      {(documentType === 'recibo_propina' || documentType === 'recibo_matricula') ? (
+        <div
+          ref={documentRef}
+          className="bg-white rounded-2xl border border-slate-300 shadow-xl p-3 sm:p-5 max-w-4xl mx-auto text-black print:shadow-none print:border-none print:p-0"
+        >
+          {activeStudent ? (
+            <DualA5ReceiptSheet
+              kind={documentType === 'recibo_matricula' ? 'matricula' : 'pagamento'}
+              institution={currentInstitution}
+              receiptNumber={
+                documentType === 'recibo_matricula'
+                  ? activeStudent.enrollmentReceiptNumber ||
+                    `MAT-${new Date().getFullYear()}-${activeStudent.processNumber.slice(-4)}`
+                  : latestPaidInvoice?.receiptNumber ||
+                    latestPaidInvoice?.invoiceNumber ||
+                    `RC-${new Date().getFullYear()}-${activeStudent.processNumber.slice(-4)}`
+              }
+              studentName={activeStudent.fullName}
+              studentProcessNumber={activeStudent.processNumber}
+              gradeLevel={activeStudent.gradeLevel}
+              className={activeStudent.className}
+              courseName={activeStudent.courseName}
+              shift={activeStudent.shift}
+              guardianName={activeStudent.guardianName}
+              guardianPhone={activeStudent.guardianPhone}
+              academicYear={activeStudent.academicYear}
+              amountAoa={
+                documentType === 'recibo_matricula'
+                  ? activeStudent.enrollmentAmountAoa || 15000
+                  : latestPaidInvoice?.amountPaidAoa || 35000
+              }
+              description={
+                documentType === 'recibo_matricula'
+                  ? 'Taxa de Matrícula / Confirmação'
+                  : latestPaidInvoice?.description || 'Propina Mensal'
+              }
+              periodOrMonth={
+                documentType === 'recibo_matricula'
+                  ? undefined
+                  : latestPaidInvoice?.monthReference || 'Outubro/2026'
+              }
+              paymentStatusLabel={
+                documentType === 'recibo_matricula'
+                  ? activeStudent.enrollmentFeePaid
+                    ? 'LIQUIDADO'
+                    : 'PENDENTE NA TESOURARIA'
+                  : latestPaidInvoice
+                  ? 'LIQUIDADO'
+                  : 'SEM LIQUIDAÇÃO REGISTADA'
+              }
+              isPaid={
+                documentType === 'recibo_matricula'
+                  ? Boolean(activeStudent.enrollmentFeePaid)
+                  : Boolean(latestPaidInvoice)
+              }
+              paymentMethod={
+                documentType === 'recibo_matricula'
+                  ? 'Tesouraria / Multicaixa'
+                  : latestPaidInvoice?.paymentMethod || 'Multicaixa Express'
+              }
+              transactionRef={
+                documentType === 'recibo_matricula'
+                  ? undefined
+                  : latestPaidInvoice?.multicaixaReference || 'MCX-2026-9041'
+              }
+              dateText={
+                documentType === 'recibo_matricula'
+                  ? formatAngolaDate(
+                      invoices.find(
+                        (i) =>
+                          i.studentId === activeStudent.id &&
+                          i.category === 'matricula' &&
+                          i.status === 'pago'
+                      )?.paidAt || new Date()
+                    )
+                  : formatAngolaDate(latestPaidInvoice?.paidAt || new Date())
+              }
+              issuedByName={
+                documentType === 'recibo_matricula'
+                  ? currentInstitution.secretarioGeral || 'Secretaria / Tesouraria'
+                  : latestPaidInvoice?.registeredByName || 'Tesouraria'
+              }
+              qrValue={qrVerificationUrl}
+              verificationCode={verificationCode}
+            />
+          ) : (
+            <div className="text-center py-8 text-slate-500 text-xs">
+              {isStudentMode
+                ? 'Nenhum processo de estudante vinculado a esta conta. Solicite à Secretaria da escola a associação do seu e-mail à ficha de matrícula.'
+                : 'Nenhum aluno seleccionado.'}
+            </div>
+          )}
+        </div>
+      ) : (
       <div
         ref={documentRef}
         className="official-document-sheet bg-white rounded-2xl border border-slate-300 shadow-xl p-6 sm:p-14 max-w-4xl mx-auto text-black print:shadow-none print:border-none print:p-0"
@@ -695,7 +807,6 @@ export const DocumentCenter: React.FC<DocumentCenterProps> = ({
                 ? 'BOLETIM INDIVIDUAL DE NOTAS DO ALUNO (MED)'
                 : `BOLETIM DE NOTAS · ${selectedPeriod.replace('_trimestre', '.º TRIMESTRE').toUpperCase()}`)}
             {documentType === 'declaracao_notas' && 'DECLARAÇÃO COM DISCRIMINAÇÃO DE NOTAS'}
-            {documentType === 'recibo_propina' && 'RECIBO OFICIAL DE PAGAMENTO'}
             {documentType === 'certificado' && 'CERTIFICADO DE HABILITAÇÕES LITERÁRIAS'}
           </h3>
           <div className="text-xs font-mono text-slate-500 mt-1">
@@ -1066,29 +1177,6 @@ export const DocumentCenter: React.FC<DocumentCenterProps> = ({
               </>
             )}
 
-            {documentType === 'recibo_propina' && (
-              <>
-                <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs space-y-2 text-left">
-                  <div className="flex justify-between">
-                    <span>Recebemos do(a) Aluno(a): <strong>{activeStudent.fullName}</strong></span>
-                    <span>Proc: <strong className="font-mono">{activeStudent.processNumber}</strong></span>
-                  </div>
-                  <div>
-                    A quantia de:{' '}
-                    <strong className="text-base text-emerald-800">
-                      {formatKwanza(latestPaidInvoice?.amountPaidAoa || 35000)}
-                    </strong>
-                  </div>
-                  <div>
-                    Referente a: <strong>{latestPaidInvoice?.description || 'Propina Mensal'}</strong> ({latestPaidInvoice?.monthReference || 'Outubro/2026'})
-                  </div>
-                  <div>
-                    Método de Pagamento: <strong>{latestPaidInvoice?.paymentMethod || 'Multicaixa Express'}</strong> · Ref: <strong className="font-mono">{latestPaidInvoice?.multicaixaReference || 'MCX-2026-9041'}</strong>
-                  </div>
-                </div>
-              </>
-            )}
-
             {/* Data e Localidade de Emissão em Angola */}
             <div className="pt-4 text-right font-medium text-xs">
               {currentInstitution.municipality || currentInstitution.province || 'Angola'}
@@ -1143,6 +1231,7 @@ export const DocumentCenter: React.FC<DocumentCenterProps> = ({
           </div>
         )}
       </div>
+      )}
     </div>
   );
 };

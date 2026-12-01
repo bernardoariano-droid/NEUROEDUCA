@@ -112,11 +112,52 @@
   font-family: Arial, Helvetica, sans-serif !important;
 }
 
-.official-document-sheet:not(.pauta-geral-sheet)
+.official-document-sheet:not(.pauta-geral-sheet):not(.dual-a5-sheet)
   *:not(svg):not(path):not(circle):not(rect):not(line):not(polygon):not(polyline):not(img):not(button):not(button *):not(.print\:hidden):not(.print\:hidden *) {
   font-size: 12pt !important;
   line-height: 1.5 !important;
   background-color: #ffffff !important;
+}
+
+/* Folha A4 dividida em 2 Recibos A5 (1.ª Via Aluno + 2.ª Via Escola) */
+.official-document-sheet.dual-a5-sheet {
+  font-size: 8.5pt !important;
+  line-height: 1.25 !important;
+  background-color: #ffffff !important;
+  color: #000000 !important;
+}
+
+.official-document-sheet.dual-a5-sheet
+  *:not(svg):not(path):not(circle):not(rect):not(line):not(polygon):not(polyline):not(img):not(button):not(button *):not(.print\:hidden):not(.print\:hidden *) {
+  background-color: #ffffff !important;
+  line-height: 1.25 !important;
+}
+
+.official-document-sheet.dual-a5-sheet .dual-a5-title {
+  font-size: 10pt !important;
+  line-height: 1.2 !important;
+}
+
+.official-document-sheet.dual-a5-sheet .dual-a5-amount {
+  font-size: 10.5pt !important;
+  line-height: 1.2 !important;
+}
+
+.official-document-sheet.dual-a5-sheet .dual-a5-meta,
+.official-document-sheet.dual-a5-sheet .dual-a5-meta * {
+  font-size: 8pt !important;
+  line-height: 1.2 !important;
+}
+
+.official-document-sheet.dual-a5-sheet .dual-a5-small,
+.official-document-sheet.dual-a5-sheet .dual-a5-small * {
+  font-size: 7.2pt !important;
+  line-height: 1.15 !important;
+}
+
+.official-document-sheet.dual-a5-sheet .dual-a5-half {
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
 /* Pauta Geral: letras reduzidas e espaçamento compacto para caber todas as disciplinas, notas e Resultado */
@@ -256,9 +297,47 @@
     background-color: #ffffff !important;
   }
 
-  #neuroeduca-print-root:not(:has(.pauta-geral-sheet)) * {
+  #neuroeduca-print-root:not(:has(.pauta-geral-sheet)):not(:has(.dual-a5-sheet)) * {
     font-size: 12pt !important;
     line-height: 1.5 !important;
+  }
+
+  #neuroeduca-print-root .dual-a5-sheet {
+    font-size: 8.5pt !important;
+    line-height: 1.25 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  #neuroeduca-print-root .dual-a5-sheet .dual-a5-half {
+    min-height: 122mm !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: space-between !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  #neuroeduca-print-root .dual-a5-sheet .dual-a5-title {
+    font-size: 10pt !important;
+    line-height: 1.2 !important;
+  }
+
+  #neuroeduca-print-root .dual-a5-sheet .dual-a5-amount {
+    font-size: 10.5pt !important;
+    line-height: 1.2 !important;
+  }
+
+  #neuroeduca-print-root .dual-a5-sheet .dual-a5-meta,
+  #neuroeduca-print-root .dual-a5-sheet .dual-a5-meta * {
+    font-size: 8pt !important;
+    line-height: 1.2 !important;
+  }
+
+  #neuroeduca-print-root .dual-a5-sheet .dual-a5-small,
+  #neuroeduca-print-root .dual-a5-sheet .dual-a5-small * {
+    font-size: 7.2pt !important;
+    line-height: 1.15 !important;
   }
 
   #neuroeduca-print-root .pauta-geral-sheet {

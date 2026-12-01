@@ -48,9 +48,8 @@ import {
 } from '../../types';
 import { ANGOLA_EDUCATION_SUBSYSTEMS } from '../../data/angolaCurriculum';
 import { formatKwanza, generateMulticaixaReference, formatAngolaDate } from '../../utils/currency';
-import { QrCodeView } from '../common/QrCodeView';
-import { OfficialDocumentHeader } from '../common/OfficialDocumentHeader';
 import { DocumentExportBar } from '../common/DocumentExportBar';
+import { DualA5ReceiptSheet } from '../common/DualA5ReceiptSheet';
 
 export interface RegisterEnrollmentFeePayload {
   studentId: string;
@@ -339,9 +338,11 @@ export const FinancialManager: React.FC<FinancialManagerProps> = ({
 
   const [selectedInvoiceForPay, setSelectedInvoiceForPay] = useState<Invoice | null>(null);
   const [viewingReceiptInvoice, setViewingReceiptInvoice] = useState<Invoice | null>(null);
+  const [viewingEnrollmentReceiptStudent, setViewingEnrollmentReceiptStudent] = useState<Student | null>(null);
   const [isRegisterModalOpen, setIsRegisterModalOpen] = useState(initialOpenModal && isTreasurer);
   const [isNotifModalOpen, setIsNotifModalOpen] = useState(false);
   const receiptRef = useRef<HTMLDivElement>(null);
+  const enrollmentReceiptRef = useRef<HTMLDivElement>(null);
 
   // Turmas filtradas pelo Subsistema seleccionado
   const filteredClassOptions = useMemo(() => {
@@ -2084,6 +2085,15 @@ export const FinancialManager: React.FC<FinancialManagerProps> = ({
                             )}
                             <button
                               type="button"
+                              onClick={() => setViewingEnrollmentReceiptStudent(stu)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border bg-white hover:bg-slate-50 text-slate-700 border-slate-300 transition cursor-pointer"
+                              title="Ver / Imprimir Recibo de Matrícula (2× A5 na folha A4)"
+                            >
+                              <Receipt className="w-3.5 h-3.5 text-[#067836]" />
+                              <span>Recibo</span>
+                            </button>
+                            <button
+                              type="button"
                               disabled={!isTreasurer}
                               onClick={() =>
                                 openNotificationModalFor(
@@ -2319,116 +2329,156 @@ export const FinancialManager: React.FC<FinancialManagerProps> = ({
       )}
 
       {/* =========================================================
-          MODAL RECIBO OFICIAL COM QR CODE
+          MODAL RECIBO OFICIAL DE PAGAMENTO (FOLHA A4 COM 2× A5: ALUNO & ESCOLA)
           ========================================================= */}
-      {viewingReceiptInvoice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="font-bold text-slate-900 text-base flex items-center space-x-2">
-                <Receipt className="w-5 h-5 text-emerald-600" />
-                <span>Recibo Oficial de Pagamento (Angola)</span>
-              </h3>
-              <button
-                onClick={() => setViewingReceiptInvoice(null)}
-                className="text-slate-400 hover:text-slate-600 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+      {viewingReceiptInvoice && (() => {
+        const receiptStu = studentById.get(viewingReceiptInvoice.studentId);
+        const receiptMeta = resolveStudentHierarchy(receiptStu);
+        const receiptNo = viewingReceiptInvoice.receiptNumber || 'RC-2026/0742';
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-xs">
+            <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+              <div className="flex items-center justify-between px-5 py-3.5 bg-gradient-to-r from-[#067836] to-[#149a45] text-white shrink-0 print:hidden">
+                <h3 className="font-bold text-sm sm:text-base flex items-center space-x-2">
+                  <Receipt className="w-5 h-5" />
+                  <span>Recibo Oficial de Pagamento · Folha A4 (2× A5: Aluno &amp; Escola)</span>
+                </h3>
+                <button
+                  onClick={() => setViewingReceiptInvoice(null)}
+                  className="text-white/80 hover:text-white cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
 
-            <div
-              ref={receiptRef}
-              className="official-document-sheet mt-4 p-5 bg-white rounded-xl border border-slate-300 space-y-3 text-black"
-            >
-              <div className="text-center pb-2 border-b border-slate-900">
-                <OfficialDocumentHeader
-                  institution={currentInstitution}
-                  insigniaClassName="h-12 w-auto mx-auto object-contain"
-                  extraMeta={
-                    <span className="font-bold block pt-1">
-                      Recibo N.º {viewingReceiptInvoice.receiptNumber || 'RC-2026/0742'}
-                    </span>
-                  }
+              <div className="overflow-y-auto p-3 sm:p-5 bg-slate-100 flex-1">
+                <div ref={receiptRef}>
+                  <DualA5ReceiptSheet
+                    kind="pagamento"
+                    institution={currentInstitution}
+                    receiptNumber={receiptNo}
+                    studentName={viewingReceiptInvoice.studentName}
+                    studentProcessNumber={viewingReceiptInvoice.studentProcessNumber}
+                    gradeLevel={receiptMeta.gradeLevel}
+                    className={receiptMeta.className}
+                    guardianName={receiptStu?.guardianName}
+                    guardianPhone={receiptStu?.guardianPhone}
+                    academicYear={receiptStu?.academicYear || '2026/2027'}
+                    amountAoa={viewingReceiptInvoice.amountPaidAoa}
+                    description={viewingReceiptInvoice.description}
+                    periodOrMonth={viewingReceiptInvoice.monthReference}
+                    paymentStatusLabel="LIQUIDADO"
+                    isPaid
+                    paymentMethod={viewingReceiptInvoice.paymentMethod || 'Multicaixa Express'}
+                    transactionRef={viewingReceiptInvoice.multicaixaReference || 'MCX-2026-9041'}
+                    dateText={formatAngolaDate(viewingReceiptInvoice.paidAt || new Date().toISOString())}
+                    issuedByName={viewingReceiptInvoice.registeredByName || 'Tesouraria'}
+                    qrValue={`RECIBO-${viewingReceiptInvoice.invoiceNumber}-${viewingReceiptInvoice.amountPaidAoa}Kz`}
+                    verificationCode={`AUT-${receiptNo}`}
+                  />
+                </div>
+              </div>
+
+              <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0 print:hidden">
+                <button
+                  onClick={() => setViewingReceiptInvoice(null)}
+                  className="px-4 py-2 border border-slate-300 bg-white rounded-lg text-slate-700 text-xs font-semibold cursor-pointer hover:bg-slate-50"
+                >
+                  Fechar
+                </button>
+                <DocumentExportBar
+                  targetRef={receiptRef}
+                  filename={`Recibo_${viewingReceiptInvoice.receiptNumber || viewingReceiptInvoice.invoiceNumber}`}
+                  documentTitle={`Recibo Oficial (2× A5 em A4) ${viewingReceiptInvoice.receiptNumber || viewingReceiptInvoice.invoiceNumber}`}
+                  defaultFormat="A4"
+                  defaultOrientation="portrait"
+                  compact
                 />
               </div>
-
-              <div className="space-y-1">
-                <div>
-                  Recebemos de: <strong className="text-slate-900">{viewingReceiptInvoice.studentName}</strong>
-                </div>
-                <div>
-                  Nº de Processo:{' '}
-                  <strong className="font-mono">{viewingReceiptInvoice.studentProcessNumber}</strong>
-                </div>
-                <div>
-                  A quantia de:{' '}
-                  <strong className="text-emerald-700 text-sm tabular-nums">
-                    {formatKwanza(viewingReceiptInvoice.amountPaidAoa)}
-                  </strong>
-                </div>
-                <div>
-                  Referente a: <strong>{viewingReceiptInvoice.description}</strong> (
-                  {viewingReceiptInvoice.monthReference})
-                </div>
-                <div>
-                  Método de Pagamento:{' '}
-                  <strong className="capitalize">
-                    {viewingReceiptInvoice.paymentMethod?.replace('_', ' ') || 'Multicaixa Express'}
-                  </strong>
-                </div>
-                <div>
-                  Referência da Transacção:{' '}
-                  <strong className="font-mono">
-                    {viewingReceiptInvoice.multicaixaReference || 'MCX-2026-9041'}
-                  </strong>
-                </div>
-                <div>
-                  Local e Data da Liquidação:{' '}
-                  <strong>
-                    {currentInstitution?.municipality || 'Angola'}
-                    {currentInstitution?.province ? `, ${currentInstitution.province}` : ''} ·{' '}
-                    {formatAngolaDate(viewingReceiptInvoice.paidAt || new Date().toISOString())}
-                  </strong>
-                </div>
-              </div>
-
-              <div className="pt-3 border-t border-slate-200 flex items-center justify-between">
-                <div className="flex items-center space-x-2">
-                  <QrCodeView
-                    value={`RECIBO-${viewingReceiptInvoice.invoiceNumber}-${viewingReceiptInvoice.amountPaidAoa}Kz`}
-                    size={65}
-                  />
-                  <span className="text-[10px] text-slate-400 font-mono">Autenticação Digital</span>
-                </div>
-                <div className="text-right">
-                  <div className="w-36 border-b border-slate-400 mb-1" />
-                  <span className="text-[10px] text-slate-600 font-medium">
-                    O Tesoureiro ({viewingReceiptInvoice.registeredByName || 'Tesouraria'})
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 print:hidden">
-              <button
-                onClick={() => setViewingReceiptInvoice(null)}
-                className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 text-xs font-semibold cursor-pointer"
-              >
-                Fechar
-              </button>
-              <DocumentExportBar
-                targetRef={receiptRef}
-                filename={`Recibo_${viewingReceiptInvoice.receiptNumber || viewingReceiptInvoice.invoiceNumber}`}
-                documentTitle={`Recibo Oficial ${viewingReceiptInvoice.receiptNumber || viewingReceiptInvoice.invoiceNumber}`}
-                defaultFormat="A5"
-                defaultOrientation="portrait"
-                compact
-              />
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
+
+      {/* =========================================================
+          MODAL RECIBO OFICIAL DE MATRÍCULA (FOLHA A4 COM 2× A5: ALUNO & ESCOLA)
+          ========================================================= */}
+      {viewingEnrollmentReceiptStudent && (() => {
+        const stu = viewingEnrollmentReceiptStudent;
+        const meta = resolveStudentHierarchy(stu);
+        const isPaid = Boolean(stu.enrollmentFeePaid);
+        const receiptNo =
+          stu.enrollmentReceiptNumber ||
+          `MAT-${new Date().getFullYear()}-${stu.processNumber.slice(-4)}`;
+        const amountAoa = stu.enrollmentAmountAoa || 15000;
+        const paidInvoiceForEnrollment = instInvoices.find(
+          (i) => i.studentId === stu.id && i.category === 'matricula' && i.status === 'pago'
+        );
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-xs">
+            <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+              <div className="flex items-center justify-between px-5 py-3.5 bg-gradient-to-r from-[#067836] to-[#149a45] text-white shrink-0 print:hidden">
+                <h3 className="font-bold text-sm sm:text-base flex items-center space-x-2">
+                  <Receipt className="w-5 h-5" />
+                  <span>Recibo Oficial de Matrícula · Folha A4 (2× A5: Aluno &amp; Escola)</span>
+                </h3>
+                <button
+                  onClick={() => setViewingEnrollmentReceiptStudent(null)}
+                  className="text-white/80 hover:text-white cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="overflow-y-auto p-3 sm:p-5 bg-slate-100 flex-1">
+                <div ref={enrollmentReceiptRef}>
+                  <DualA5ReceiptSheet
+                    kind="matricula"
+                    institution={currentInstitution}
+                    receiptNumber={receiptNo}
+                    studentName={stu.fullName}
+                    studentProcessNumber={stu.processNumber}
+                    gradeLevel={meta.gradeLevel}
+                    className={meta.className}
+                    courseName={stu.courseName}
+                    shift={stu.shift}
+                    guardianName={stu.guardianName}
+                    guardianPhone={stu.guardianPhone}
+                    academicYear={stu.academicYear || '2026/2027'}
+                    amountAoa={amountAoa}
+                    description="Taxa de Matrícula / Confirmação"
+                    paymentStatusLabel={isPaid ? 'LIQUIDADO' : 'PENDENTE NA TESOURARIA'}
+                    isPaid={isPaid}
+                    paymentMethod={paidInvoiceForEnrollment?.paymentMethod || 'Tesouraria / Multicaixa'}
+                    transactionRef={paidInvoiceForEnrollment?.multicaixaReference}
+                    dateText={formatAngolaDate(paidInvoiceForEnrollment?.paidAt || new Date())}
+                    issuedByName={paidInvoiceForEnrollment?.registeredByName || 'Tesouraria / Secretaria'}
+                    qrValue={`MATRICULA-${stu.processNumber}-${receiptNo}`}
+                    verificationCode={`MAT-${stu.processNumber}`}
+                  />
+                </div>
+              </div>
+
+              <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0 print:hidden">
+                <button
+                  onClick={() => setViewingEnrollmentReceiptStudent(null)}
+                  className="px-4 py-2 border border-slate-300 bg-white rounded-lg text-slate-700 text-xs font-semibold cursor-pointer hover:bg-slate-50"
+                >
+                  Fechar
+                </button>
+                <DocumentExportBar
+                  targetRef={enrollmentReceiptRef}
+                  filename={`Recibo_Matricula_${stu.processNumber}`}
+                  documentTitle={`Recibo de Matrícula (2× A5 em A4) - ${stu.fullName}`}
+                  defaultFormat="A4"
+                  defaultOrientation="portrait"
+                  compact
+                />
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* =========================================================
           MODAL REGISTO EXCLUSIVO DO TESOUREIRO (PROPINAS / OUTROS / TAXA MATRÍCULA)

@@ -1252,14 +1252,24 @@ export const StudentsManager: React.FC<StudentsManagerProps> = ({
                           </button>
                         )}
                         {onOpenDocumentGenerator && (
-                          <button
-                            type="button"
-                            onClick={() => onOpenDocumentGenerator(stu, 'declaracao_matricula')}
-                            className="bg-[#eaf6ee] hover:bg-[#d7efe0] text-[#055827] px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-[#cde6d5] transition cursor-pointer"
-                            title="Emitir Declaração de Matrícula"
-                          >
-                            Declaração
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => onOpenDocumentGenerator(stu, 'recibo_matricula')}
+                              className="bg-emerald-50 hover:bg-emerald-100 text-[#055827] px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-[#cde6d5] transition cursor-pointer"
+                              title="Emitir Recibo de Matrícula (2× A5 em folha A4)"
+                            >
+                              Recibo Matrícula
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onOpenDocumentGenerator(stu, 'declaracao_matricula')}
+                              className="bg-[#eaf6ee] hover:bg-[#d7efe0] text-[#055827] px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-[#cde6d5] transition cursor-pointer"
+                              title="Emitir Declaração de Matrícula"
+                            >
+                              Declaração
+                            </button>
+                          </>
                         )}
                       </div>
                     </td>

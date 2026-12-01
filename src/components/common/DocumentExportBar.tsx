@@ -37,6 +37,10 @@ export const DocumentExportBar: React.FC<DocumentExportBarProps> = ({
   const [isExporting, setIsExporting] = useState(false);
 
   useEffect(() => {
+    setPaperFormat(defaultFormat);
+  }, [defaultFormat]);
+
+  useEffect(() => {
     setOrientation(defaultOrientation);
   }, [defaultOrientation]);
 

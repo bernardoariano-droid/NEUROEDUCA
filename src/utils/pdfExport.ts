@@ -71,13 +71,16 @@ function prepareClonedDocumentNode(
   const isPautaGeral =
     rootClone.classList.contains('pauta-geral-sheet') ||
     Boolean(rootClone.querySelector('.pauta-geral-sheet'));
+  const isDualA5Sheet =
+    rootClone.classList.contains('dual-a5-sheet') ||
+    Boolean(rootClone.querySelector('.dual-a5-sheet'));
 
   rootClone.classList.add('official-document-sheet');
   rootClone.style.backgroundColor = '#ffffff';
   rootClone.style.color = '#000000';
   rootClone.style.fontFamily = 'Arial, Helvetica, sans-serif';
-  rootClone.style.fontSize = isPautaGeral ? '8pt' : '12pt';
-  rootClone.style.lineHeight = isPautaGeral ? '1.25' : '1.5';
+  rootClone.style.fontSize = isPautaGeral ? '8pt' : isDualA5Sheet ? '8.5pt' : '12pt';
+  rootClone.style.lineHeight = isPautaGeral ? '1.25' : isDualA5Sheet ? '1.25' : '1.5';
   rootClone.style.boxShadow = 'none';
   rootClone.style.borderRadius = '0';
   rootClone.style.maxHeight = 'none';
@@ -133,6 +136,55 @@ function prepareClonedDocumentNode(
       [data-official-sheet="${scopeId}"] dt,
       [data-official-sheet="${scopeId}"] dd,
       [data-official-sheet="${scopeId}"] li {
+        color: #000000 !important;
+      }
+    `;
+  } else if (isDualA5Sheet) {
+    // Folha A4 dividida em 2 recibos A5 (1.ª Via Aluno + 2.ª Via Escola) numa única folha A4
+    styleOverride.textContent = `
+      [data-official-sheet="${scopeId}"],
+      [data-official-sheet="${scopeId}"] * {
+        font-family: Arial, Helvetica, sans-serif !important;
+      }
+      [data-official-sheet="${scopeId}"] *:not(svg):not(path):not(circle):not(rect):not(line):not(polygon):not(polyline):not(img) {
+        background-color: #ffffff !important;
+        line-height: 1.25 !important;
+      }
+      [data-official-sheet="${scopeId}"] {
+        font-size: 8.5pt !important;
+      }
+      [data-official-sheet="${scopeId}"] .dual-a5-half {
+        min-height: 465px !important;
+        display: flex !important;
+        flex-direction: column !important;
+        justify-content: space-between !important;
+      }
+      [data-official-sheet="${scopeId}"] .dual-a5-title {
+        font-size: 10pt !important;
+        line-height: 1.2 !important;
+      }
+      [data-official-sheet="${scopeId}"] .dual-a5-amount {
+        font-size: 10.5pt !important;
+        line-height: 1.2 !important;
+      }
+      [data-official-sheet="${scopeId}"] .dual-a5-meta,
+      [data-official-sheet="${scopeId}"] .dual-a5-meta * {
+        font-size: 8pt !important;
+        line-height: 1.2 !important;
+      }
+      [data-official-sheet="${scopeId}"] .dual-a5-small,
+      [data-official-sheet="${scopeId}"] .dual-a5-small * {
+        font-size: 7.2pt !important;
+        line-height: 1.15 !important;
+      }
+      [data-official-sheet="${scopeId}"] h1,
+      [data-official-sheet="${scopeId}"] h2,
+      [data-official-sheet="${scopeId}"] h3,
+      [data-official-sheet="${scopeId}"] h4,
+      [data-official-sheet="${scopeId}"] p,
+      [data-official-sheet="${scopeId}"] strong,
+      [data-official-sheet="${scopeId}"] span,
+      [data-official-sheet="${scopeId}"] div {
         color: #000000 !important;
       }
     `;
@@ -234,6 +286,9 @@ export async function exportElementToPdf(
   const isPautaGeral =
     element.classList.contains('pauta-geral-sheet') ||
     Boolean(element.querySelector('.pauta-geral-sheet'));
+  const isDualA5Sheet =
+    element.classList.contains('dual-a5-sheet') ||
+    Boolean(element.querySelector('.dual-a5-sheet'));
 
   // Largura base mínima de renderização conforme formato e largura natural do documento (incluindo tabelas largas)
   const defaultMinWidth =
@@ -249,7 +304,7 @@ export async function exportElementToPdf(
   element.querySelectorAll<HTMLElement>('.overflow-x-auto, table').forEach((child) => {
     maxContentWidth = Math.max(maxContentWidth, child.scrollWidth + 32);
   });
-  const targetRenderWidth = maxContentWidth;
+  const targetRenderWidth = isDualA5Sheet && format === 'A4' ? 794 : maxContentWidth;
 
   const cloneId = `neuroeduca-pdf-target-${Date.now()}`;
   element.setAttribute('data-pdf-capture-id', cloneId);

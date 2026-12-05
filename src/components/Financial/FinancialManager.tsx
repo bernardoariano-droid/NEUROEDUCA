@@ -101,6 +101,7 @@ interface FinancialManagerProps {
   onSendFinancialNotification?: (items: SendFinancialNotificationInput[]) => void;
   onOpenReceipt?: (invoice: Invoice) => void;
   initialOpenModal?: boolean;
+  academicYear?: string;
 }
 
 const OTHER_FEE_PRESETS = [
@@ -112,19 +113,26 @@ const OTHER_FEE_PRESETS = [
   { label: 'Transporte Escolar Mensal', amount: 25000 }
 ];
 
-const ACADEMIC_MONTHS = [
-  { key: 'setembro', label: 'Setembro/2026', short: 'Set', defaultDue: '2026-09-10' },
-  { key: 'outubro', label: 'Outubro/2026', short: 'Out', defaultDue: '2026-10-10' },
-  { key: 'novembro', label: 'Novembro/2026', short: 'Nov', defaultDue: '2026-11-10' },
-  { key: 'dezembro', label: 'Dezembro/2026', short: 'Dez', defaultDue: '2026-12-10' },
-  { key: 'janeiro', label: 'Janeiro/2027', short: 'Jan', defaultDue: '2027-01-10' },
-  { key: 'fevereiro', label: 'Fevereiro/2027', short: 'Fev', defaultDue: '2027-02-10' },
-  { key: 'marco', label: 'Março/2027', short: 'Mar', defaultDue: '2027-03-10' },
-  { key: 'abril', label: 'Abril/2027', short: 'Abr', defaultDue: '2027-04-10' },
-  { key: 'maio', label: 'Maio/2027', short: 'Mai', defaultDue: '2027-05-10' },
-  { key: 'junho', label: 'Junho/2027', short: 'Jun', defaultDue: '2027-06-10' },
-  { key: 'julho', label: 'Julho/2027', short: 'Jul', defaultDue: '2027-07-10' }
-];
+const buildAcademicMonthsForYear = (academicYear: string) => {
+  const match = String(academicYear || '').match(/(\d{4})(?:\s*\/\s*(\d{4}))?/);
+  const y1 = match ? parseInt(match[1], 10) : new Date().getFullYear();
+  const y2 = match && match[2] ? parseInt(match[2], 10) : y1 + 1;
+  return [
+    { key: 'setembro', label: `Setembro/${y1}`, short: 'Set', defaultDue: `${y1}-09-10` },
+    { key: 'outubro', label: `Outubro/${y1}`, short: 'Out', defaultDue: `${y1}-10-10` },
+    { key: 'novembro', label: `Novembro/${y1}`, short: 'Nov', defaultDue: `${y1}-11-10` },
+    { key: 'dezembro', label: `Dezembro/${y1}`, short: 'Dez', defaultDue: `${y1}-12-10` },
+    { key: 'janeiro', label: `Janeiro/${y2}`, short: 'Jan', defaultDue: `${y2}-01-10` },
+    { key: 'fevereiro', label: `Fevereiro/${y2}`, short: 'Fev', defaultDue: `${y2}-02-10` },
+    { key: 'marco', label: `Março/${y2}`, short: 'Mar', defaultDue: `${y2}-03-10` },
+    { key: 'abril', label: `Abril/${y2}`, short: 'Abr', defaultDue: `${y2}-04-10` },
+    { key: 'maio', label: `Maio/${y2}`, short: 'Mai', defaultDue: `${y2}-05-10` },
+    { key: 'junho', label: `Junho/${y2}`, short: 'Jun', defaultDue: `${y2}-06-10` },
+    { key: 'julho', label: `Julho/${y2}`, short: 'Jul', defaultDue: `${y2}-07-10` }
+  ];
+};
+
+const ACADEMIC_MONTHS = buildAcademicMonthsForYear('2026/2027');
 
 interface MessageTemplateOption {
   id: 'atraso_urgente' | 'lembrete_amigavel' | 'outros_emolumentos' | 'confirmacao_recibo';
@@ -251,8 +259,18 @@ export const FinancialManager: React.FC<FinancialManagerProps> = ({
   onAddInvoice,
   onRegisterEnrollmentFee,
   onSendFinancialNotification,
-  initialOpenModal = false
+  initialOpenModal = false,
+  academicYear
 }) => {
+  const effectiveAcademicYear = academicYear || currentInstitution.activeAcademicYear || '2026/2027';
+  const academicMonths = useMemo(
+    () => buildAcademicMonthsForYear(effectiveAcademicYear),
+    [effectiveAcademicYear]
+  );
+  const startYearNum = useMemo(() => {
+    const m = String(effectiveAcademicYear).match(/(\d{4})/);
+    return m ? m[1] : String(new Date().getFullYear());
+  }, [effectiveAcademicYear]);
   const instInvoices = useMemo(
     () => invoices.filter((inv) => inv.institutionId === currentInstitution.id),
     [invoices, currentInstitution.id]
@@ -591,20 +609,22 @@ export const FinancialManager: React.FC<FinancialManagerProps> = ({
     if (targetStu) setRegStudentId(targetStu.id);
 
     if (category === 'propina') {
+      const defMonth = academicMonths[3] || academicMonths[0];
       setRegDescription(`Propina Mensal${targetStu ? ` - ${targetStu.gradeLevel}` : ''}`);
-      setRegMonth(presetMonth?.label || 'Dezembro/2026');
-      setRegDueDate(presetMonth?.defaultDue || '2026-12-10');
+      setRegMonth(presetMonth?.label || defMonth.label);
+      setRegDueDate(presetMonth?.defaultDue || defMonth.defaultDue);
       setRegAmount(targetStu?.subsystemCode === 'primario_geral' ? 35000 : 48000);
       setRegMarkPaid(Boolean(presetMonth?.markPaid));
     } else if (category === 'matricula') {
       setRegDescription(`Taxa de Matrícula Anual${targetStu ? ` - ${targetStu.gradeLevel}` : ''}`);
-      setRegMonth('Ano Lectivo 2026/2027');
-      setRegDueDate('2026-09-15');
+      setRegMonth(`Ano Lectivo ${effectiveAcademicYear}`);
+      setRegDueDate(`${startYearNum}-09-15`);
       setRegAmount(targetStu?.enrollmentAmountAoa || 15000);
       setRegMarkPaid(true);
     } else {
+      const defOtherMonth = academicMonths[2] || academicMonths[0];
       setRegDescription('Emolumento: Declaração Escolar c/ Notas');
-      setRegMonth(presetMonth?.label || 'Novembro/2026');
+      setRegMonth(presetMonth?.label || defOtherMonth.label);
       setRegDueDate(presetMonth?.defaultDue || todayIso);
       setRegAmount(5000);
       setRegMarkPaid(Boolean(presetMonth?.markPaid));
@@ -676,8 +696,9 @@ export const FinancialManager: React.FC<FinancialManagerProps> = ({
       studentId: st.id,
       studentName: st.fullName,
       studentProcessNumber: st.processNumber,
-      invoiceNumber: `FT-${currentInstitution.acronym || 'ESC'}-2026/${Math.floor(1000 + Math.random() * 9000)}`,
+      invoiceNumber: `FT-${currentInstitution.acronym || 'ESC'}-${startYearNum}/${Math.floor(1000 + Math.random() * 9000)}`,
       category: regCategory,
+      academicYear: st.academicYear || effectiveAcademicYear,
       monthReference: regMonth,
       description: regDescription,
       amountDueAoa: amountNum,
@@ -1048,7 +1069,7 @@ export const FinancialManager: React.FC<FinancialManagerProps> = ({
             className="bg-[#f7fbf8] text-slate-800 text-xs rounded-xl px-3 py-2 border border-[#cde6d5] focus:outline-none focus:border-[#067836] font-semibold"
           >
             <option value="todos">Todos os Meses</option>
-            {ACADEMIC_MONTHS.map((m) => (
+            {academicMonths.map((m) => (
               <option key={m.key} value={m.key}>
                 {m.label}
               </option>
@@ -1642,7 +1663,7 @@ export const FinancialManager: React.FC<FinancialManagerProps> = ({
                     <th className="py-3 px-3.5 sticky left-0 bg-[#f7fbf8] z-10 min-w-[220px]">
                       Aluno / Turma / Subsistema
                     </th>
-                    {ACADEMIC_MONTHS.map((m) => (
+                    {academicMonths.map((m) => (
                       <th key={m.key} className="py-3 px-2 text-center whitespace-nowrap">
                         {m.short}
                       </th>
@@ -1654,7 +1675,7 @@ export const FinancialManager: React.FC<FinancialManagerProps> = ({
                 <tbody className="divide-y divide-slate-100 text-slate-700">
                   {filteredMatrixStudents.length === 0 ? (
                     <tr>
-                      <td colSpan={ACADEMIC_MONTHS.length + 3} className="py-10 text-center text-slate-500">
+                      <td colSpan={academicMonths.length + 3} className="py-10 text-center text-slate-500">
                         Nenhum aluno encontrado para este subsistema ou turma.
                       </td>
                     </tr>
@@ -1681,7 +1702,7 @@ export const FinancialManager: React.FC<FinancialManagerProps> = ({
                             </div>
                           </td>
 
-                          {ACADEMIC_MONTHS.map((m) => {
+                          {academicMonths.map((m) => {
                             const matched = stuPropinas.find(
                               (inv) => matchAcademicMonthKey(inv.monthReference) === m.key
                             );
@@ -2363,7 +2384,7 @@ export const FinancialManager: React.FC<FinancialManagerProps> = ({
                     className={receiptMeta.className}
                     guardianName={receiptStu?.guardianName}
                     guardianPhone={receiptStu?.guardianPhone}
-                    academicYear={receiptStu?.academicYear || '2026/2027'}
+                    academicYear={viewingReceiptInvoice.academicYear || receiptStu?.academicYear || effectiveAcademicYear}
                     amountAoa={viewingReceiptInvoice.amountPaidAoa}
                     description={viewingReceiptInvoice.description}
                     periodOrMonth={viewingReceiptInvoice.monthReference}
@@ -2444,7 +2465,7 @@ export const FinancialManager: React.FC<FinancialManagerProps> = ({
                     shift={stu.shift}
                     guardianName={stu.guardianName}
                     guardianPhone={stu.guardianPhone}
-                    academicYear={stu.academicYear || '2026/2027'}
+                    academicYear={stu.academicYear || effectiveAcademicYear}
                     amountAoa={amountAoa}
                     description="Taxa de Matrícula / Confirmação"
                     paymentStatusLabel={isPaid ? 'LIQUIDADO' : 'PENDENTE NA TESOURARIA'}
@@ -2522,8 +2543,8 @@ export const FinancialManager: React.FC<FinancialManagerProps> = ({
                           setRegAmount(35000);
                           setRegMarkPaid(false);
                         } else if (cat.id === 'matricula') {
-                          setRegDescription('Taxa de Matrícula Anual 2026/2027');
-                          setRegMonth('Ano Lectivo 2026/2027');
+                          setRegDescription(`Taxa de Matrícula Anual ${effectiveAcademicYear}`);
+                          setRegMonth(`Ano Lectivo ${effectiveAcademicYear}`);
                           setRegAmount(15000);
                           setRegMarkPaid(true);
                         } else {
@@ -2626,13 +2647,13 @@ export const FinancialManager: React.FC<FinancialManagerProps> = ({
                     <select
                       value={regMonth}
                       onChange={(e) => {
-                        const found = ACADEMIC_MONTHS.find((m) => m.label === e.target.value);
+                        const found = academicMonths.find((m) => m.label === e.target.value);
                         setRegMonth(e.target.value);
                         if (found) setRegDueDate(found.defaultDue);
                       }}
                       className="w-full bg-slate-50 text-slate-800 rounded-lg px-3 py-2 border border-slate-300 font-medium"
                     >
-                      {ACADEMIC_MONTHS.map((m) => (
+                      {academicMonths.map((m) => (
                         <option key={m.key} value={m.label}>
                           {m.label}
                         </option>

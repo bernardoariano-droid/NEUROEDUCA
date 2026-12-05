@@ -369,9 +369,16 @@ export const EvaluationCenter: React.FC<EvaluationCenterProps> = ({
     if (!selectedClass || !selectedSubject) return null;
     const studentInputs = localScores[student.id] || {};
 
+    const matchesCurrentClassGrade = (g: GradeRecord) =>
+      (!g.classId || g.classId === selectedClass.id) &&
+      (!g.academicYear || !selectedClass.academicYear || g.academicYear === selectedClass.academicYear);
+
     if (isAnnualMode) {
       const studentSubjectGrades = grades.filter(
-        (g) => g.studentId === student.id && matchesSubjectGrade(g, selectedSubject)
+        (g) =>
+          g.studentId === student.id &&
+          matchesSubjectGrade(g, selectedSubject) &&
+          matchesCurrentClassGrade(g)
       );
       const existingAnual = studentSubjectGrades.find((g) => g.period === 'anual');
       const annualSummary = computeAnnualSubjectSummary(
@@ -415,12 +422,15 @@ export const EvaluationCenter: React.FC<EvaluationCenterProps> = ({
       );
 
       return {
-        id: existingAnual ? existingAnual.id : `grd-anual-${student.id}-${selectedSubject.id}`,
+        id: existingAnual
+          ? existingAnual.id
+          : `grd-anual-${selectedClass.id}-${student.id}-${selectedSubject.id}`,
         institutionId: currentInstitution.id,
         studentId: student.id,
         studentName: student.fullName,
         studentProcessNumber: student.processNumber,
         classId: selectedClass.id,
+        academicYear: selectedClass.academicYear,
         subjectId: selectedSubject.id,
         subjectName: selectedSubject.name,
         period: 'anual',
@@ -438,7 +448,8 @@ export const EvaluationCenter: React.FC<EvaluationCenterProps> = ({
       (g) =>
         g.studentId === student.id &&
         matchesSubjectGrade(g, selectedSubject) &&
-        g.period === selectedPeriod
+        g.period === selectedPeriod &&
+        matchesCurrentClassGrade(g)
     );
 
     const ac1Val =
@@ -498,6 +509,7 @@ export const EvaluationCenter: React.FC<EvaluationCenterProps> = ({
       studentName: student.fullName,
       studentProcessNumber: student.processNumber,
       classId: selectedClass.id,
+      academicYear: selectedClass.academicYear,
       subjectId: selectedSubject.id,
       subjectName: selectedSubject.name,
       period: selectedPeriod,
@@ -542,7 +554,16 @@ export const EvaluationCenter: React.FC<EvaluationCenterProps> = ({
     return classStudents.map((stu) => {
       const local = localScores[stu.id] || {};
       const studentSubjectGrades = selectedSubject
-        ? grades.filter((g) => g.studentId === stu.id && matchesSubjectGrade(g, selectedSubject))
+        ? grades.filter(
+            (g) =>
+              g.studentId === stu.id &&
+              matchesSubjectGrade(g, selectedSubject) &&
+              (!selectedClass ||
+                ((!g.classId || g.classId === selectedClass.id) &&
+                  (!g.academicYear ||
+                    !selectedClass.academicYear ||
+                    g.academicYear === selectedClass.academicYear)))
+          )
         : [];
 
       if (isAnnualMode) {
@@ -728,7 +749,13 @@ export const EvaluationCenter: React.FC<EvaluationCenterProps> = ({
     const subCode = selectedClass.subsystemCode;
     return availableSubjects.map((sub) => {
       const stuSubGrades = grades.filter(
-        (g) => g.studentId === boletimStudent.id && matchesSubjectGrade(g, sub)
+        (g) =>
+          g.studentId === boletimStudent.id &&
+          matchesSubjectGrade(g, sub) &&
+          (!g.classId || g.classId === selectedClass.id) &&
+          (!g.academicYear ||
+            !selectedClass.academicYear ||
+            g.academicYear === selectedClass.academicYear)
       );
       const g1 = resolveGradeTrimestralComponents(
         stuSubGrades.find((g) => g.period === '1_trimestre')

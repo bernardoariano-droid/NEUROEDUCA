@@ -74,6 +74,7 @@ interface AttendanceManagerProps {
   }) => void;
   initialClassId?: string;
   navigationKey?: number;
+  academicYear?: string;
 }
 
 const MONTH_NAMES_PT = [
@@ -120,8 +121,10 @@ export const AttendanceManager: React.FC<AttendanceManagerProps> = ({
   onSaveDailyAttendance,
   onValidateJustification,
   initialClassId,
-  navigationKey
+  navigationKey,
+  academicYear
 }) => {
+  const effectiveAcademicYear = academicYear || currentInstitution.activeAcademicYear || '2026/2027';
   const isProfessorMode =
     currentUser?.role === 'professor' ||
     currentUser?.role === 'director_turma' ||
@@ -1520,7 +1523,7 @@ export const AttendanceManager: React.FC<AttendanceManagerProps> = ({
                 insigniaClassName="h-14 w-auto mx-auto object-contain"
                 extraMeta={
                   <div className="text-xs font-bold uppercase pt-1">
-                    MAPA CONSOLIDADO DE ASSIDUIDADE E FALTAS POR ALUNO · ANO LECTIVO 2026/2027
+                    MAPA CONSOLIDADO DE ASSIDUIDADE E FALTAS POR ALUNO · ANO LECTIVO {effectiveAcademicYear}
                   </div>
                 }
               />

@@ -69,6 +69,7 @@ interface ClassesManagerProps {
   initialSearchTerm?: string;
   initialOpenRosterClassId?: string;
   navigationKey?: number;
+  academicYear?: string;
 }
 
 export const ClassesManager: React.FC<ClassesManagerProps> = ({
@@ -89,8 +90,10 @@ export const ClassesManager: React.FC<ClassesManagerProps> = ({
   currentTeacher,
   initialSearchTerm,
   initialOpenRosterClassId,
-  navigationKey
+  navigationKey,
+  academicYear
 }) => {
+  const effectiveAcademicYear = academicYear || currentInstitution.activeAcademicYear || '2026/2027';
   const [searchTerm, setSearchTerm] = useState(initialSearchTerm || '');
   const [statusFilter, setStatusFilter] = useState<string>('todas');
   const [isModalOpen, setIsModalOpen] = useState(initialOpenModal);
@@ -535,7 +538,7 @@ export const ClassesManager: React.FC<ClassesManagerProps> = ({
       subjects: cleanedSubjects,
       shift: formShift,
       room: formRoom || 'Sala A',
-      academicYear: '2026/2027',
+      academicYear: effectiveAcademicYear,
       classDirectorId: director?.id,
       classDirectorName: director?.fullName,
       maxCapacity: Number(formCapacity) || 45,
@@ -720,7 +723,7 @@ export const ClassesManager: React.FC<ClassesManagerProps> = ({
             <div className="font-display text-xl font-extrabold text-[#064e26]">
               Manhã &amp; Tarde
             </div>
-            <span className="text-[11px] text-[#4b6755] block">Ano Lectivo 2026/2027</span>
+            <span className="text-[11px] text-[#4b6755] block">Ano Lectivo {effectiveAcademicYear}</span>
           </div>
         </div>
       </div>
@@ -1102,7 +1105,7 @@ export const ClassesManager: React.FC<ClassesManagerProps> = ({
                 <span>
                   {editingClass
                     ? `Editar Turma e Disciplinas: ${editingClass.code}`
-                    : 'Criar Turma e Definir Disciplinas (2026/2027)'}
+                    : `Criar Turma e Definir Disciplinas (${effectiveAcademicYear})`}
                 </span>
               </h3>
               <button

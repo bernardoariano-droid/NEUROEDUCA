@@ -1781,6 +1781,18 @@ export const NavigationFilterDropdown: React.FC<NavigationFilterDropdownProps> =
           payload: { tab: 'pedagogical_settings' }
         },
         {
+          id: 'adm-mod-academic-years',
+          functionalityId: 'docentes_gestao',
+          sectionLabel: 'Administração, Relatórios & Ferramentas',
+          title: 'Anos Lectivos & Transição de Alunos',
+          subtitle: 'Criar anos lectivos, transitar/promover alunos e consultar histórico',
+          badge: 'Multi-Ano',
+          badgeTone: 'emerald',
+          icon: <Calendar className="w-4 h-4 text-emerald-600" />,
+          keywords: 'ano lectivo transicao promocao alunos historico encerramento retencao multi ano',
+          payload: { tab: 'academic_years' }
+        },
+        {
           id: 'adm-mod-mem',
           functionalityId: 'docentes_gestao',
           sectionLabel: 'Administração, Relatórios & Ferramentas',

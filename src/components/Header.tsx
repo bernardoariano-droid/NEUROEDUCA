@@ -17,9 +17,12 @@ import {
   ShieldCheck,
   Database,
   HardDrive,
-  UserCheck
+  UserCheck,
+  ArrowRightLeft,
+  History
 } from 'lucide-react';
 import {
+  AcademicYearEntry,
   Institution,
   UserRole,
   UserProfile,
@@ -45,6 +48,9 @@ interface HeaderProps {
   activeRole: UserRole;
   onChangeRole: (role: UserRole) => void;
   academicYear: string;
+  availableAcademicYears?: AcademicYearEntry[];
+  activeInstitutionYear?: string;
+  onChangeAcademicYear?: (year: string) => void;
   currentTab: string;
   onOpenSearch?: () => void;
   currentUser?: UserProfile | null;
@@ -87,6 +93,9 @@ export const Header: React.FC<HeaderProps> = ({
   activeRole,
   onChangeRole,
   academicYear,
+  availableAcademicYears = [],
+  activeInstitutionYear,
+  onChangeAcademicYear,
   onOpenSearch,
   currentUser,
   onLogout,
@@ -108,6 +117,7 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   const [showNotifications, setShowNotifications] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
+  const [showYearMenu, setShowYearMenu] = useState(false);
 
   const isStudentOrGuardian =
     currentUser?.role === 'aluno' || currentUser?.role === 'encarregado_educacao';
@@ -261,19 +271,129 @@ export const Header: React.FC<HeaderProps> = ({
               </div>
             </div>
 
-            {/* Separador Vertical + Ano Lectivo */}
-            <div className="hidden md:flex items-center gap-3 pl-3 border-l border-slate-200 shrink-0">
-              <div className="flex items-center gap-2">
-                <Calendar className="w-5 h-5 text-[#067836] shrink-0" />
-                <div>
-                  <span className="text-[10px] font-medium text-slate-500 block leading-none">
-                    Ano Lectivo
-                  </span>
-                  <span className="font-display text-xs sm:text-[13px] font-extrabold text-slate-900 tabular-nums mt-0.5 block">
-                    {formattedAcademicYear}
-                  </span>
+            {/* Separador Vertical + Selector Multi-Ano Lectivo */}
+            <div className="hidden md:flex items-center gap-3 pl-3 border-l border-slate-200 shrink-0 relative">
+              {onChangeAcademicYear && (availableAcademicYears.length > 0 || isDirectorLevel) ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowYearMenu((prev) => !prev);
+                      setShowNotifications(false);
+                      setShowUserMenu(false);
+                    }}
+                    className={`flex items-center gap-2 px-2.5 py-1.5 rounded-xl border transition cursor-pointer ${
+                      activeInstitutionYear && academicYear !== activeInstitutionYear
+                        ? 'bg-amber-50 border-amber-300 hover:bg-amber-100/80'
+                        : 'bg-[#f3f7f4] border-[#dce7df] hover:bg-[#eaf6ee]'
+                    }`}
+                    title="Alternar Ano Lectivo em Consulta"
+                  >
+                    {activeInstitutionYear && academicYear !== activeInstitutionYear ? (
+                      <History className="w-4 h-4 text-amber-700 shrink-0" />
+                    ) : (
+                      <Calendar className="w-4 h-4 text-[#067836] shrink-0" />
+                    )}
+                    <div className="text-left">
+                      <span
+                        className={`text-[10px] font-semibold block leading-none ${
+                          activeInstitutionYear && academicYear !== activeInstitutionYear
+                            ? 'text-amber-700'
+                            : 'text-slate-500'
+                        }`}
+                      >
+                        {activeInstitutionYear && academicYear !== activeInstitutionYear
+                          ? 'Histórico'
+                          : 'Ano Lectivo'}
+                      </span>
+                      <span className="font-display text-xs font-extrabold text-slate-900 tabular-nums mt-0.5 block">
+                        {formattedAcademicYear}
+                      </span>
+                    </div>
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  </button>
+
+                  {showYearMenu && (
+                    <div className="absolute left-3 top-full mt-2 w-64 bg-white rounded-2xl shadow-xl border border-[#dce7df] z-50 overflow-hidden text-xs">
+                      <div className="bg-gradient-to-r from-[#067836] to-[#149a45] text-white px-3.5 py-2.5 flex items-center justify-between">
+                        <span className="font-bold">Anos Lectivos</span>
+                        <button
+                          type="button"
+                          onClick={() => setShowYearMenu(false)}
+                          className="text-emerald-100 hover:text-white text-[11px] font-semibold cursor-pointer"
+                        >
+                          Fechar
+                        </button>
+                      </div>
+                      <div className="p-2 max-h-64 overflow-y-auto space-y-1">
+                        {availableAcademicYears.map((entry) => {
+                          const isSelected = entry.year === academicYear;
+                          const isAct = entry.year === activeInstitutionYear || entry.status === 'activo';
+                          return (
+                            <button
+                              key={entry.year}
+                              type="button"
+                              onClick={() => {
+                                onChangeAcademicYear(entry.year);
+                                setShowYearMenu(false);
+                              }}
+                              className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-left transition cursor-pointer ${
+                                isSelected
+                                  ? 'bg-[#eaf6ee] text-[#055827] font-extrabold border border-[#cde6d5]'
+                                  : 'hover:bg-slate-50 text-slate-700 font-semibold border border-transparent'
+                              }`}
+                            >
+                              <span className="tabular-nums">{entry.year.replace('/', ' / ')}</span>
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                                  entry.status === 'encerrado'
+                                    ? 'bg-slate-100 text-slate-600'
+                                    : isAct
+                                    ? 'bg-emerald-600 text-white'
+                                    : 'bg-blue-50 text-blue-700'
+                                }`}
+                              >
+                                {entry.status === 'encerrado'
+                                  ? 'Encerrado'
+                                  : isAct
+                                  ? 'Activo'
+                                  : 'Planeado'}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {isDirectorLevel && onNavigateTab && (
+                        <div className="p-2 border-t border-[#dce7df] bg-[#f3f7f4]">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowYearMenu(false);
+                              onNavigateTab('academic_years');
+                            }}
+                            className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#067836] hover:bg-[#055f2a] text-white font-bold transition cursor-pointer"
+                          >
+                            <ArrowRightLeft className="w-3.5 h-3.5" />
+                            <span>Gerir Anos &amp; Transição</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <Calendar className="w-5 h-5 text-[#067836] shrink-0" />
+                  <div>
+                    <span className="text-[10px] font-medium text-slate-500 block leading-none">
+                      Ano Lectivo
+                    </span>
+                    <span className="font-display text-xs sm:text-[13px] font-extrabold text-slate-900 tabular-nums mt-0.5 block">
+                      {formattedAcademicYear}
+                    </span>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           </div>
 
@@ -336,6 +456,7 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={() => {
                   setShowNotifications(!showNotifications);
                   setShowUserMenu(false);
+                  setShowYearMenu(false);
                 }}
                 className="relative p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-[#067836] hover:bg-[#eaf6ee] rounded-xl transition cursor-pointer"
                 title="Notificações"
@@ -460,6 +581,7 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={() => {
                   setShowUserMenu(!showUserMenu);
                   setShowNotifications(false);
+                  setShowYearMenu(false);
                 }}
                 className="flex items-center gap-2.5 py-1 px-1.5 rounded-xl hover:bg-[#f3f7f4] transition cursor-pointer text-left"
               >
@@ -503,6 +625,28 @@ export const Header: React.FC<HeaderProps> = ({
                           <option value="director_geral">Director Geral</option>
                           <option value="subdirector_pedagogico">Subdirector Pedagógico</option>
                           <option value="secretario_geral">Secretário Geral</option>
+                        </select>
+                      </div>
+                    )}
+
+                    {onChangeAcademicYear && availableAcademicYears.length > 0 && (
+                      <div className="px-2 py-1.5 md:hidden">
+                        <label className="text-[10px] font-bold uppercase text-slate-400 block mb-1">
+                          Ano Lectivo
+                        </label>
+                        <select
+                          value={academicYear}
+                          onChange={(e) => {
+                            onChangeAcademicYear(e.target.value);
+                            setShowUserMenu(false);
+                          }}
+                          className="w-full bg-[#f3f7f4] text-slate-800 rounded-lg px-2.5 py-1.5 border border-[#dce7df] text-xs font-bold focus:outline-none focus:border-[#067836]"
+                        >
+                          {availableAcademicYears.map((entry) => (
+                            <option key={entry.year} value={entry.year}>
+                              {entry.year} ({entry.status === 'encerrado' ? 'Encerrado' : entry.status === 'activo' ? 'Activo' : 'Planeado'})
+                            </option>
+                          ))}
                         </select>
                       </div>
                     )}

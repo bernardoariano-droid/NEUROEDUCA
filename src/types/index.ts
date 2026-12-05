@@ -120,6 +120,72 @@ export const DEFAULT_PEDAGOGICAL_CONFIG: PedagogicalEvaluationConfig = {
   notes: ''
 };
 
+export type AcademicYearStatus = 'activo' | 'encerrado' | 'planeado';
+
+export interface AcademicYearEntry {
+  year: string;
+  status: AcademicYearStatus;
+  startDate?: string;
+  endDate?: string;
+  createdAt?: string;
+  closedAt?: string;
+  closedBy?: string;
+  notes?: string;
+}
+
+export type StudentTransitionOutcome =
+  | 'transita'
+  | 'retido'
+  | 'recurso'
+  | 'concluido'
+  | 'transferido'
+  | 'desistente'
+  | 'em_curso';
+
+export interface StudentSubjectHistorySnapshot {
+  subjectId: string;
+  subjectName: string;
+  mt1?: number;
+  mt2?: number;
+  mt3?: number;
+  en?: number;
+  rec?: number;
+  mfd?: number;
+  statusLabel?: string;
+}
+
+export interface StudentEnrollmentHistoryEntry {
+  id: string;
+  academicYear: string;
+  classId: string;
+  className: string;
+  subsystemCode: EducationSubsystemCode;
+  gradeLevel: string;
+  courseName?: string;
+  shift: string;
+  processNumber: string;
+  academicStatus: 'matriculado' | 'confirmado' | 'transferido' | 'desistente' | 'concluido';
+  councilDecision: string;
+  decisionReason?: string;
+  finalOutcome: StudentTransitionOutcome;
+  overallAverage?: number;
+  positivesCount: number;
+  negativesCount: number;
+  evaluatedCount: number;
+  totalSubjects: number;
+  promotedToAcademicYear?: string;
+  promotedToGradeLevel?: string;
+  promotedToClassId?: string;
+  promotedToClassName?: string;
+  enrollmentFeePaid?: boolean;
+  enrollmentReceiptNumber?: string;
+  enrollmentAmountAoa?: number;
+  subjectSnapshots?: StudentSubjectHistorySnapshot[];
+  transitionedAt: string;
+  transitionedBy?: string;
+  notes?: string;
+}
+
 export interface Institution {
   id: string;
   code: string;
@@ -146,6 +212,10 @@ export interface Institution {
   features?: InstitutionFeatures;
   psychopedagogicalConfig?: PsychopedagogicalInstitutionConfig;
   pedagogicalConfig?: PedagogicalEvaluationConfig;
+  /** Ano lectivo actualmente activo na instituição (ex: "2026/2027") */
+  activeAcademicYear?: string;
+  /** Lista de todos os anos lectivos geridos pela instituição (passados, activo e futuros) */
+  academicYears?: AcademicYearEntry[];
   status: InstitutionStatus;
   maxClasses: number;
   currentClassesCount: number;
@@ -357,6 +427,8 @@ export interface Student {
   specialNeedsNotes?: string; // Educação Especial
   authorizedPickups?: { name: string; phone: string; relationship: string; idDoc?: string }[]; // Centro Infantil
   photoUrl?: string;
+  /** Histórico académico preservado de todos os anos lectivos anteriores após transição */
+  academicHistory?: StudentEnrollmentHistoryEntry[];
 }
 
 export interface Teacher {
@@ -386,6 +458,7 @@ export interface GradeRecord {
   studentName: string;
   studentProcessNumber: string;
   classId: string;
+  academicYear?: string;
   subjectId: string;
   subjectName: string;
   period: '1_trimestre' | '2_trimestre' | '3_trimestre' | 'anual' | '1_semestre' | '2_semestre';
@@ -418,6 +491,7 @@ export interface Invoice {
   studentProcessNumber: string;
   invoiceNumber: string;
   category?: FinancialCategory;
+  academicYear?: string;
   monthReference: string;
   description: string;
   amountDueAoa: number;
@@ -564,6 +638,7 @@ export interface AttendanceRecord {
   studentProcessNumber?: string;
   classId: string;
   className?: string;
+  academicYear?: string;
   subjectId?: string;
   subjectName: string;
   date: string; // YYYY-MM-DD

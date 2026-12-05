@@ -31,7 +31,8 @@ import {
   FolderArchive,
   Edit2,
   Trash2,
-  FileDown
+  FileDown,
+  History
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import {
@@ -76,6 +77,8 @@ interface StudentsManagerProps {
   navigationKey?: number;
   digitalArchive?: DigitalArchiveDocument[];
   onOpenDigitalArchive?: (student: Student) => void;
+  academicYear?: string;
+  onOpenAcademicHistory?: (student: Student) => void;
 }
 
 export const StudentsManager: React.FC<StudentsManagerProps> = ({
@@ -95,8 +98,11 @@ export const StudentsManager: React.FC<StudentsManagerProps> = ({
   initialSelectedStudentId,
   navigationKey,
   digitalArchive = [],
-  onOpenDigitalArchive
+  onOpenDigitalArchive,
+  academicYear,
+  onOpenAcademicHistory
 }) => {
+  const effectiveAcademicYear = academicYear || currentInstitution.activeAcademicYear || '2026/2027';
   const isSuperAdmin = currentUser?.role === 'super_admin' || activeRole === 'super_admin';
   const isProfessor =
     currentUser?.role === 'professor' ||
@@ -374,7 +380,7 @@ export const StudentsManager: React.FC<StudentsManagerProps> = ({
       classId: assignedClass ? assignedClass.id : '',
       className: assignedClass ? assignedClass.name : 'Sem Turma Atribuída',
       shift: assignedClass ? assignedClass.shift : 'manha',
-      academicYear: '2026/2027',
+      academicYear: assignedClass?.academicYear || effectiveAcademicYear,
       academicStatus: 'matriculado'
     };
 
@@ -670,7 +676,7 @@ export const StudentsManager: React.FC<StudentsManagerProps> = ({
         classId: matchedClass ? matchedClass.id : '',
         className: matchedClass ? matchedClass.name : rawTurma.trim() || 'Não atribuída',
         shift: matchedClass ? matchedClass.shift : 'manha',
-        academicYear: '2026/2027',
+        academicYear: matchedClass?.academicYear || effectiveAcademicYear,
         academicStatus: 'matriculado'
       };
 
@@ -1074,7 +1080,7 @@ export const StudentsManager: React.FC<StudentsManagerProps> = ({
             <div className="font-display text-2xl font-extrabold text-[#16a34a] tabular-nums">
               100%
             </div>
-            <span className="text-[11px] text-[#4b6755] block">Ano Lectivo 2026/2027</span>
+            <span className="text-[11px] text-[#4b6755] block">Ano Lectivo {effectiveAcademicYear}</span>
           </div>
         </div>
       </div>
@@ -1236,6 +1242,22 @@ export const StudentsManager: React.FC<StudentsManagerProps> = ({
                           >
                             <Trash2 className="w-3 h-3" />
                             <span>Apagar</span>
+                          </button>
+                        )}
+                        {onOpenAcademicHistory && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenAcademicHistory(stu)}
+                            className="bg-blue-50 hover:bg-blue-100 text-blue-800 px-2 py-1 rounded-lg text-[11px] font-semibold border border-blue-200 transition inline-flex items-center space-x-1 cursor-pointer"
+                            title="Consultar Histórico Escolar multi-ano deste aluno"
+                          >
+                            <History className="w-3 h-3" />
+                            <span>
+                              Histórico
+                              {(stu.academicHistory?.length || 0) > 0
+                                ? ` (${stu.academicHistory!.length + 1})`
+                                : ''}
+                            </span>
                           </button>
                         )}
                         {onOpenDigitalArchive && (
@@ -1401,6 +1423,20 @@ export const StudentsManager: React.FC<StudentsManagerProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-end gap-2">
+                  {onOpenAcademicHistory && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const s = selectedStudentProfile;
+                        setSelectedStudentProfile(null);
+                        onOpenAcademicHistory(s);
+                      }}
+                      className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-900 font-bold rounded-xl border border-blue-200 transition cursor-pointer"
+                    >
+                      <History className="w-3.5 h-3.5" />
+                      <span>Histórico Escolar</span>
+                    </button>
+                  )}
                   {onOpenDigitalArchive && (
                     <button
                       onClick={() => {

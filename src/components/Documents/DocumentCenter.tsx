@@ -212,7 +212,12 @@ export const DocumentCenter: React.FC<DocumentCenterProps> = ({
 
   const studentGrades = useMemo(() => {
     if (!activeStudent) return [];
-    return grades.filter((g) => g.studentId === activeStudent.id);
+    return grades.filter(
+      (g) =>
+        g.studentId === activeStudent.id &&
+        (!activeStudent.classId || !g.classId || g.classId === activeStudent.classId) &&
+        (!g.academicYear || !activeStudent.academicYear || g.academicYear === activeStudent.academicYear)
+    );
   }, [grades, activeStudent]);
 
   const hasExamAndRecourse = activeStudent

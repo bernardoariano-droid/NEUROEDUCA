@@ -140,7 +140,14 @@ export function buildTrimestralPautaRows(
   return students.map((stu) => {
     const subjectComponents = subjects.map((sub) => {
       const rec = grades.find(
-        (g) => g.studentId === stu.id && matchesSubjectGrade(g, sub) && g.period === period
+        (g) =>
+          g.studentId === stu.id &&
+          matchesSubjectGrade(g, sub) &&
+          g.period === period &&
+          (!g.classId || g.classId === selectedClass.id) &&
+          (!g.academicYear ||
+            !selectedClass.academicYear ||
+            g.academicYear === selectedClass.academicYear)
       );
       const comp = resolveGradeTrimestralComponents(rec);
       return {
@@ -185,7 +192,13 @@ export function buildConsolidatedPautaRows(
   return students.map((stu) => {
     const subjectSummaries = subjects.map((sub) => {
       const stuSubGrades = grades.filter(
-        (g) => g.studentId === stu.id && matchesSubjectGrade(g, sub)
+        (g) =>
+          g.studentId === stu.id &&
+          matchesSubjectGrade(g, sub) &&
+          (!g.classId || g.classId === selectedClass.id) &&
+          (!g.academicYear ||
+            !selectedClass.academicYear ||
+            g.academicYear === selectedClass.academicYear)
       );
       const summary = computeAnnualSubjectSummary(
         stuSubGrades,

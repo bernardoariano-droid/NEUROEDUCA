@@ -36,7 +36,8 @@ import {
   XCircle,
   Bell,
   MailCheck,
-  Copy
+  Copy,
+  History
 } from 'lucide-react';
 import {
   Institution,
@@ -99,6 +100,8 @@ interface StudentPortalProps {
   }) => void;
   financialNotifications?: FinancialNotification[];
   onMarkFinancialNotificationRead?: (notificationId: string) => void;
+  academicYear?: string;
+  onOpenAcademicHistory?: (student: Student) => void;
 }
 
 export const StudentPortal: React.FC<StudentPortalProps> = ({
@@ -118,7 +121,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   attendanceRecords = [],
   onSubmitAbsenceJustification,
   financialNotifications = [],
-  onMarkFinancialNotificationRead
+  onMarkFinancialNotificationRead,
+  academicYear,
+  onOpenAcademicHistory
 }) => {
   // 1. Identificar estritamente apenas o(s) aluno(s) autorizado(s) da sessão
   const isGuardianRole =
@@ -221,7 +226,12 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
 
   const studentAllGrades = useMemo(() => {
     if (!selectedStudent) return [];
-    return grades.filter((g) => g.studentId === selectedStudent.id);
+    return grades.filter(
+      (g) =>
+        g.studentId === selectedStudent.id &&
+        (!selectedStudent.classId || !g.classId || g.classId === selectedStudent.classId) &&
+        (!g.academicYear || !selectedStudent.academicYear || g.academicYear === selectedStudent.academicYear)
+    );
   }, [selectedStudent, grades]);
 
   const hasExamAndRecourse = selectedStudent
@@ -770,7 +780,15 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                   {selectedStudent.fullName}
                 </span>
                 <span className="text-[11px] font-semibold bg-white/15 px-2 py-0.5 rounded-md text-emerald-100">
-                  {selectedStudent.academicStatus === 'matriculado' ? 'Matriculado' : 'Confirmado'}
+                  {selectedStudent.academicStatus === 'matriculado'
+                    ? 'Matriculado'
+                    : selectedStudent.academicStatus === 'concluido'
+                    ? 'Concluído'
+                    : selectedStudent.academicStatus === 'transferido'
+                    ? 'Transferido'
+                    : selectedStudent.academicStatus === 'desistente'
+                    ? 'Desistente'
+                    : 'Confirmado'}
                 </span>
               </div>
               <div className="text-xs text-emerald-100 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-0.5">
@@ -786,6 +804,22 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+            {onOpenAcademicHistory && (
+              <button
+                type="button"
+                onClick={() => onOpenAcademicHistory(selectedStudent)}
+                className="inline-flex items-center gap-1.5 bg-white/15 hover:bg-white/25 text-white text-xs font-bold px-3 py-2 rounded-xl border border-white/25 transition cursor-pointer"
+                title="Consultar Histórico Escolar de todos os anos lectivos"
+              >
+                <History className="w-3.5 h-3.5" />
+                <span>
+                  Histórico
+                  {(selectedStudent.academicHistory?.length || 0) > 0
+                    ? ` (${selectedStudent.academicHistory!.length + 1})`
+                    : ''}
+                </span>
+              </button>
+            )}
             <button
               onClick={() => setActiveTab('archive')}
               className="inline-flex items-center gap-1.5 bg-white text-[#067836] hover:bg-[#eaf6ee] text-xs font-bold px-3 py-2 rounded-xl shadow-2xs transition cursor-pointer"
@@ -908,7 +942,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
             <Receipt className="w-5 h-5" />
           </div>
           <div className="min-w-0">
-            <span className="text-xs font-medium text-slate-500 block">Matrícula 2026/2027</span>
+            <span className="text-xs font-medium text-slate-500 block">
+              Matrícula {selectedStudent.academicYear || academicYear || currentInstitution.activeAcademicYear || '2026/2027'}
+            </span>
             <div className="font-display text-lg sm:text-xl font-extrabold text-[#067836] mt-0.5">
               {enrollmentFeeData.isPaid ? 'Confirmada' : 'Pendente'}
             </div>
@@ -1550,7 +1586,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
           <div className="bg-white rounded border border-slate-200 shadow-2xs overflow-hidden">
             <div className="bg-slate-50 px-4 py-2.5 border-b border-slate-200 flex items-center justify-between">
               <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                RESUMO MENSAL DE FREQUÊNCIA (ANO LECTIVO 2026/2027)
+                RESUMO MENSAL DE FREQUÊNCIA (ANO LECTIVO {selectedStudent.academicYear || academicYear || currentInstitution.activeAcademicYear || '2026/2027'})
               </span>
               <span className="text-xs text-emerald-700 font-bold">
                 Taxa Global: {attendanceSummary.attendanceRate}%
@@ -1827,7 +1863,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                 <span>Pagamento de Matrícula e Confirmação Escolar</span>
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Situação Contratual de Matrícula para o Ano Lectivo 2026/2027
+                Situação Contratual de Matrícula para o Ano Lectivo {selectedStudent.academicYear || academicYear || currentInstitution.activeAcademicYear || '2026/2027'}
               </p>
             </div>
 
@@ -1885,7 +1921,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
             <div className="bg-white rounded-2xl border border-[#dce7df] shadow-[0_2px_10px_rgba(2,44,22,0.04)] overflow-hidden">
               <div className="bg-gradient-to-r from-[#067836] to-[#149a45] text-white px-4 py-3 flex items-center justify-between">
                 <span className="text-xs font-bold uppercase">Processo Escolar e Turma</span>
-                <span className="text-xs text-emerald-100 font-semibold">Ano Lectivo 2026/2027</span>
+                <span className="text-xs text-emerald-100 font-semibold">
+                  Ano Lectivo {selectedStudent.academicYear || academicYear || currentInstitution.activeAcademicYear || '2026/2027'}
+                </span>
               </div>
 
               <dl className="p-4 divide-y divide-slate-100 text-xs">

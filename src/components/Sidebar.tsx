@@ -34,7 +34,8 @@ import {
   Megaphone,
   HeartHandshake,
   ListChecks,
-  Sliders
+  Sliders,
+  ArrowRightLeft
 } from 'lucide-react';
 import { Institution, UserRole, UserProfile } from '../types';
 
@@ -724,6 +725,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <div className="flex items-center gap-3 min-w-0">
                   <Sliders className={iconClass(currentTab === 'pedagogical_settings')} />
                   <span className="truncate">Config. Pedagógicas</span>
+                </div>
+              </button>
+
+              <button
+                onClick={() => handleTabClick('academic_years')}
+                className={navItemClass(currentTab === 'academic_years')}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <ArrowRightLeft className={iconClass(currentTab === 'academic_years')} />
+                  <span className="truncate">Anos &amp; Transição</span>
                 </div>
               </button>
 

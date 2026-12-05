@@ -44,6 +44,11 @@ import { CommandPalette } from './components/CommandPalette';
 import { AuthPage } from './components/Auth/AuthPage';
 import { SchoolSettings } from './components/Academic/SchoolSettings';
 import {
+  AcademicYearTransitionManager,
+  ExecuteYearTransitionPayload
+} from './components/Academic/AcademicYearTransitionManager';
+import { StudentAcademicHistoryModal } from './components/common/StudentAcademicHistoryModal';
+import {
   SchoolUsersManager,
   ProfessorClassAssignmentSelection
 } from './components/Academic/SchoolUsersManager';
@@ -81,6 +86,16 @@ import {
 import { resolveSubjectsForClass } from './utils/evaluationEngine';
 import { resolveAuthorizedStudentsForUser } from './utils/studentAccess';
 import {
+  DEFAULT_ACADEMIC_YEAR,
+  compareAcademicYearsAsc,
+  getStudentForAcademicYear,
+  normalizeAcademicYear,
+  resolveActiveAcademicYear,
+  resolveAttendanceAcademicYear,
+  resolveInstitutionAcademicYears,
+  resolveInvoiceAcademicYear
+} from './utils/academicYear';
+import {
   filterAnnouncementsForUser,
   getUserAnnouncementReadKey,
   isAnnouncementReadByUser,
@@ -92,6 +107,7 @@ import {
 } from './data/initialData';
 
 import {
+  AcademicYearEntry,
   Institution,
   UserRole,
   UserProfile,
@@ -141,7 +157,8 @@ export default function App() {
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
 
   const [activeRole, setActiveRole] = useState<UserRole>('director_geral');
-  const [academicYear] = useState('2026/2027');
+  const [academicYear, setAcademicYear] = useState<string>(DEFAULT_ACADEMIC_YEAR);
+  const [historyModalStudentId, setHistoryModalStudentId] = useState<string | null>(null);
 
   const [classes, setClasses] = useState<ClassRoom[]>(initialData.classes ?? []);
   const [subjects, setSubjects] = useState<SchoolSubject[]>(initialData.subjects ?? []);
@@ -217,6 +234,144 @@ export default function App() {
       !isTreasurerUser
   );
 
+  // Gestão Multi-Ano Lectivo (Anos configurados, ano activo e projecção histórica sem perda de dados)
+  const activeInstitutionYear = useMemo(
+    () => resolveActiveAcademicYear(currentInstitution, classes, students),
+    [currentInstitution, classes, students]
+  );
+
+  const availableAcademicYears = useMemo(
+    () =>
+      resolveInstitutionAcademicYears(
+        currentInstitution,
+        classes,
+        students,
+        grades,
+        invoices
+      ),
+    [currentInstitution, classes, students, grades, invoices]
+  );
+
+  // Ao trocar de escola ou restaurar sessão, posiciona no ano lectivo activo da instituição
+  useEffect(() => {
+    if (!currentInstitution) return;
+    setAcademicYear(resolveActiveAcademicYear(currentInstitution, classes, students));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentInstitution?.id, currentInstitution?.activeAcademicYear]);
+
+  const selectedYearEntry = useMemo(
+    () =>
+      availableAcademicYears.find(
+        (e) => normalizeAcademicYear(e.year) === normalizeAcademicYear(academicYear)
+      ),
+    [availableAcademicYears, academicYear]
+  );
+
+  const isViewingHistoricalYear = Boolean(
+    currentInstitution &&
+      (normalizeAcademicYear(academicYear) !== normalizeAcademicYear(activeInstitutionYear) ||
+        selectedYearEntry?.status === 'encerrado')
+  );
+
+  const classYearMap = useMemo(() => {
+    const map = new Map<string, string>();
+    classes.forEach((c) => {
+      if (c.academicYear) {
+        map.set(c.id, normalizeAcademicYear(c.academicYear));
+      }
+    });
+    return map;
+  }, [classes]);
+
+  const studentCurrentYearMap = useMemo(() => {
+    const map = new Map<string, string>();
+    students.forEach((s) => {
+      if (s.academicYear) {
+        map.set(s.id, normalizeAcademicYear(s.academicYear));
+      }
+    });
+    return map;
+  }, [students]);
+
+  const yearScopedStudents = useMemo(() => {
+    if (!currentInstitution) return students;
+    const normYear = normalizeAcademicYear(academicYear);
+    const result: Student[] = [];
+    students.forEach((s) => {
+      if (s.institutionId !== currentInstitution.id) {
+        result.push(s);
+        return;
+      }
+      const projected = getStudentForAcademicYear(s, normYear);
+      if (projected) result.push(projected);
+    });
+    return result;
+  }, [students, currentInstitution, academicYear]);
+
+  const yearScopedClasses = useMemo(() => {
+    if (!currentInstitution) return classes;
+    const normYear = normalizeAcademicYear(academicYear);
+    return classes
+      .filter(
+        (c) =>
+          c.institutionId !== currentInstitution.id ||
+          normalizeAcademicYear(c.academicYear) === normYear
+      )
+      .map((c) => {
+        if (c.institutionId !== currentInstitution.id) return c;
+        const count = yearScopedStudents.filter(
+          (s) => s.institutionId === c.institutionId && s.classId === c.id
+        ).length;
+        return { ...c, enrolledStudentsCount: count };
+      });
+  }, [classes, currentInstitution, academicYear, yearScopedStudents]);
+
+  const yearScopedGrades = useMemo(() => {
+    if (!currentInstitution) return grades;
+    const normYear = normalizeAcademicYear(academicYear);
+    return grades.filter((g) => {
+      if (g.institutionId !== currentInstitution.id) return true;
+      const gYear = g.academicYear
+        ? normalizeAcademicYear(g.academicYear)
+        : classYearMap.get(g.classId) || studentCurrentYearMap.get(g.studentId);
+      return !gYear || gYear === normYear;
+    });
+  }, [grades, currentInstitution, academicYear, classYearMap, studentCurrentYearMap]);
+
+  const yearScopedInvoices = useMemo(() => {
+    if (!currentInstitution) return invoices;
+    const normYear = normalizeAcademicYear(academicYear);
+    return invoices.filter((inv) => {
+      if (inv.institutionId !== currentInstitution.id) return true;
+      const invYear = resolveInvoiceAcademicYear(
+        inv,
+        studentCurrentYearMap.get(inv.studentId) || activeInstitutionYear
+      );
+      return !invYear || invYear === normYear;
+    });
+  }, [invoices, currentInstitution, academicYear, studentCurrentYearMap, activeInstitutionYear]);
+
+  const yearScopedAttendance = useMemo(() => {
+    if (!currentInstitution) return attendanceRecords;
+    const normYear = normalizeAcademicYear(academicYear);
+    return attendanceRecords.filter((a) => {
+      if (a.institutionId && a.institutionId !== currentInstitution.id) return true;
+      const aYear = resolveAttendanceAcademicYear(
+        a,
+        classYearMap,
+        studentCurrentYearMap.get(a.studentId) || activeInstitutionYear
+      );
+      return !aYear || aYear === normYear;
+    });
+  }, [
+    attendanceRecords,
+    currentInstitution,
+    academicYear,
+    classYearMap,
+    studentCurrentYearMap,
+    activeInstitutionYear
+  ]);
+
   // Dados estritamente autorizados quando em sessão de Aluno ou Encarregado de Educação (Defesa em profundidade na raiz)
   const authorizedStudentPortalStudents = useMemo(() => {
     if (!isStudentOrGuardian || !currentInstitution) return [];
@@ -228,34 +383,69 @@ export default function App() {
     );
   }, [isStudentOrGuardian, students, currentInstitution, currentUser, activeRole]);
 
+  const authorizedStudentPortalStudentsForYear = useMemo(() => {
+    if (!isStudentOrGuardian) return [];
+    const normYear = normalizeAcademicYear(academicYear);
+    const projected = authorizedStudentPortalStudents
+      .map((s) => getStudentForAcademicYear(s, normYear))
+      .filter((s): s is Student => s !== null);
+    return projected.length > 0 ? projected : authorizedStudentPortalStudents;
+  }, [isStudentOrGuardian, authorizedStudentPortalStudents, academicYear]);
+
   const authorizedStudentIds = useMemo(
     () => new Set(authorizedStudentPortalStudents.map((s) => s.id)),
     [authorizedStudentPortalStudents]
   );
 
-  const authorizedClassIds = useMemo(
-    () => new Set(authorizedStudentPortalStudents.map((s) => s.classId)),
-    [authorizedStudentPortalStudents]
-  );
+  const authorizedClassIds = useMemo(() => {
+    const ids = new Set<string>();
+    authorizedStudentPortalStudents.forEach((s) => {
+      if (s.classId) ids.add(s.classId);
+      (s.academicHistory || []).forEach((h) => {
+        if (h.classId) ids.add(h.classId);
+      });
+    });
+    return ids;
+  }, [authorizedStudentPortalStudents]);
 
-  const scopedStudentClasses = useMemo(
+  const scopedStudentAllClasses = useMemo(
     () => classes.filter((c) => authorizedClassIds.has(c.id)),
     [classes, authorizedClassIds]
   );
 
-  const scopedStudentGrades = useMemo(
+  const scopedStudentClasses = useMemo(
+    () => yearScopedClasses.filter((c) => authorizedClassIds.has(c.id)),
+    [yearScopedClasses, authorizedClassIds]
+  );
+
+  const scopedStudentAllGrades = useMemo(
     () => grades.filter((g) => authorizedStudentIds.has(g.studentId)),
     [grades, authorizedStudentIds]
   );
 
-  const scopedStudentInvoices = useMemo(
+  const scopedStudentGrades = useMemo(
+    () => yearScopedGrades.filter((g) => authorizedStudentIds.has(g.studentId)),
+    [yearScopedGrades, authorizedStudentIds]
+  );
+
+  const scopedStudentAllInvoices = useMemo(
     () => invoices.filter((i) => authorizedStudentIds.has(i.studentId)),
     [invoices, authorizedStudentIds]
   );
 
-  const scopedStudentAttendance = useMemo(
+  const scopedStudentInvoices = useMemo(
+    () => yearScopedInvoices.filter((i) => authorizedStudentIds.has(i.studentId)),
+    [yearScopedInvoices, authorizedStudentIds]
+  );
+
+  const scopedStudentAllAttendance = useMemo(
     () => attendanceRecords.filter((a) => authorizedStudentIds.has(a.studentId)),
     [attendanceRecords, authorizedStudentIds]
+  );
+
+  const scopedStudentAttendance = useMemo(
+    () => yearScopedAttendance.filter((a) => authorizedStudentIds.has(a.studentId)),
+    [yearScopedAttendance, authorizedStudentIds]
   );
 
   const scopedStudentArchive = useMemo(
@@ -381,6 +571,7 @@ export default function App() {
         'dashboard',
         'school_settings',
         'pedagogical_settings',
+        'academic_years',
         'classes',
         'class_lists',
         'subjects',
@@ -780,13 +971,42 @@ export default function App() {
       return;
     }
     const prevStudent = students.find((s) => s.id === updatedStudent.id);
+    const isEditingProjectedHistory =
+      prevStudent &&
+      normalizeAcademicYear(updatedStudent.academicYear) !==
+        normalizeAcademicYear(prevStudent.academicYear);
+
+    const safeUpdatedStudent: Student = prevStudent
+      ? {
+          ...updatedStudent,
+          // Preserva sempre o histórico académico acumulado
+          academicHistory: updatedStudent.academicHistory ?? prevStudent.academicHistory,
+          // Se editado enquanto em modo de consulta histórica, mantém intacta a matrícula actual
+          ...(isEditingProjectedHistory
+            ? {
+                academicYear: prevStudent.academicYear,
+                classId: prevStudent.classId,
+                className: prevStudent.className,
+                subsystemCode: prevStudent.subsystemCode,
+                gradeLevel: prevStudent.gradeLevel,
+                courseName: prevStudent.courseName,
+                shift: prevStudent.shift,
+                academicStatus: prevStudent.academicStatus,
+                enrollmentFeePaid: prevStudent.enrollmentFeePaid,
+                enrollmentReceiptNumber: prevStudent.enrollmentReceiptNumber,
+                enrollmentAmountAoa: prevStudent.enrollmentAmountAoa
+              }
+            : {})
+        }
+      : updatedStudent;
+
     const updatedStudents = students.map((s) =>
-      s.id === updatedStudent.id ? updatedStudent : s
+      s.id === safeUpdatedStudent.id ? safeUpdatedStudent : s
     );
     setStudents(updatedStudents);
 
     const updatedClasses = classes.map((c) => {
-      if (c.institutionId !== updatedStudent.institutionId) return c;
+      if (c.institutionId !== safeUpdatedStudent.institutionId) return c;
       const count = updatedStudents.filter(
         (s) => s.institutionId === c.institutionId && s.classId === c.id
       ).length;
@@ -796,12 +1016,20 @@ export default function App() {
 
     const changedGrades: GradeRecord[] = [];
     const updatedGrades = grades.map((g) => {
-      if (g.studentId === updatedStudent.id) {
+      if (g.studentId === safeUpdatedStudent.id) {
+        // Apenas actualiza classId nas notas da turma/ano lectivo actual (preserva histórico!)
+        const isCurrentEnrollmentGrade =
+          !isEditingProjectedHistory &&
+          prevStudent &&
+          (!g.classId || g.classId === prevStudent.classId) &&
+          (!g.academicYear ||
+            normalizeAcademicYear(g.academicYear) ===
+              normalizeAcademicYear(prevStudent.academicYear));
         const nextGrade = {
           ...g,
-          studentName: updatedStudent.fullName,
-          studentProcessNumber: updatedStudent.processNumber,
-          classId: updatedStudent.classId
+          studentName: safeUpdatedStudent.fullName,
+          studentProcessNumber: safeUpdatedStudent.processNumber,
+          ...(isCurrentEnrollmentGrade ? { classId: safeUpdatedStudent.classId } : {})
         };
         changedGrades.push(nextGrade);
         return nextGrade;
@@ -812,11 +1040,11 @@ export default function App() {
 
     const changedInvoices: Invoice[] = [];
     const updatedInvoices = invoices.map((inv) => {
-      if (inv.studentId === updatedStudent.id) {
+      if (inv.studentId === safeUpdatedStudent.id) {
         const nextInv = {
           ...inv,
-          studentName: updatedStudent.fullName,
-          studentProcessNumber: updatedStudent.processNumber
+          studentName: safeUpdatedStudent.fullName,
+          studentProcessNumber: safeUpdatedStudent.processNumber
         };
         changedInvoices.push(nextInv);
         return nextInv;
@@ -829,7 +1057,7 @@ export default function App() {
     const upsertedAccounts: StoredCredential[] = [];
     const deletedAccountEmails: string[] = [];
     const prevEmail = prevStudent?.email?.trim().toLowerCase();
-    const nextEmail = updatedStudent.email?.trim().toLowerCase();
+    const nextEmail = safeUpdatedStudent.email?.trim().toLowerCase();
     if (prevEmail && prevEmail !== nextEmail) {
       updatedAccounts = deleteAccountInList(updatedAccounts, prevEmail);
       deletedAccountEmails.push(prevEmail);
@@ -837,10 +1065,10 @@ export default function App() {
     if (nextEmail) {
       updatedAccounts = upsertAccountInList(updatedAccounts, {
         email: nextEmail,
-        password: updatedStudent.portalPassword || '123',
-        fullName: `${updatedStudent.fullName} (Estudante)`,
+        password: safeUpdatedStudent.portalPassword || '123',
+        fullName: `${safeUpdatedStudent.fullName} (Estudante)`,
         role: 'aluno',
-        institutionId: updatedStudent.institutionId,
+        institutionId: safeUpdatedStudent.institutionId,
         institutionName: currentInstitution?.name,
         status: 'activo'
       });
@@ -851,24 +1079,24 @@ export default function App() {
 
     const newLog: AuditLogItem = {
       id: `log-${Date.now()}`,
-      institutionId: updatedStudent.institutionId,
+      institutionId: safeUpdatedStudent.institutionId,
       institutionName: currentInstitution?.name,
       userName: currentUser?.fullName || 'Secretaria Geral',
       userRole: currentUser?.role || 'Secretário Geral',
       action: 'ACTUALIZACAO_ALUNO',
-      details: `Actualização dos dados do aluno ${updatedStudent.fullName} (Processo nº ${updatedStudent.processNumber}).`,
+      details: `Actualização dos dados do aluno ${safeUpdatedStudent.fullName} (Processo nº ${safeUpdatedStudent.processNumber}).`,
       timestamp: new Date().toISOString().replace('T', ' ').slice(0, 19),
     };
     const updatedLogs = [newLog, ...auditLogs];
     setAuditLogs(updatedLogs);
 
     const affectedClasses = updatedClasses.filter(
-      (c) => c.id === updatedStudent.classId || (prevStudent && c.id === prevStudent.classId)
+      (c) => c.id === safeUpdatedStudent.classId || (prevStudent && c.id === prevStudent.classId)
     );
 
     commitCloudChanges({
       upserts: {
-        students: [updatedStudent],
+        students: [safeUpdatedStudent],
         ...(affectedClasses.length > 0 ? { classes: affectedClasses } : {}),
         ...(changedGrades.length > 0 ? { grades: changedGrades } : {}),
         ...(changedInvoices.length > 0 ? { invoices: changedInvoices } : {}),
@@ -1301,20 +1529,47 @@ export default function App() {
     });
   };
 
-  // Handlers para Notas (Mini-Pautas -> Pautas -> Boletins)
+  // Handlers para Notas (Mini-Pautas -> Pautas -> Boletins) — Isoladas por Turma e Ano Lectivo
+  const stampGradeAcademicYear = (g: GradeRecord): GradeRecord => {
+    if (g.academicYear?.trim()) return { ...g, academicYear: normalizeAcademicYear(g.academicYear) };
+    const inferred = classYearMap.get(g.classId) || normalizeAcademicYear(academicYear);
+    return { ...g, academicYear: inferred };
+  };
+
+  const isSameGradeSlot = (existing: GradeRecord, incoming: GradeRecord): boolean => {
+    if (existing.id === incoming.id) return true;
+    if (existing.studentId !== incoming.studentId) return false;
+    if (existing.period !== incoming.period) return false;
+
+    const existingClassId = existing.classId || '';
+    const incomingClassId = incoming.classId || '';
+    if (existingClassId && incomingClassId && existingClassId !== incomingClassId) {
+      return false;
+    }
+
+    const existingYear = existing.academicYear
+      ? normalizeAcademicYear(existing.academicYear)
+      : classYearMap.get(existing.classId);
+    const incomingYear = incoming.academicYear
+      ? normalizeAcademicYear(incoming.academicYear)
+      : classYearMap.get(incoming.classId);
+    if (existingYear && incomingYear && existingYear !== incomingYear) {
+      return false;
+    }
+
+    const normalizedSubject = (incoming.subjectName || '').trim().toLowerCase();
+    return (
+      existing.subjectId === incoming.subjectId ||
+      (normalizedSubject !== '' &&
+        (existing.subjectName || '').trim().toLowerCase() === normalizedSubject)
+    );
+  };
+
   const upsertGradesIntoList = (prevGrades: GradeRecord[], incomingGrades: GradeRecord[]): GradeRecord[] => {
     let next = [...prevGrades];
-    for (const newGrade of incomingGrades) {
-      const normalizedSubject = (newGrade.subjectName || '').trim().toLowerCase();
-      const existingIndex = next.findIndex(
-        (g) =>
-          g.id === newGrade.id ||
-          (g.studentId === newGrade.studentId &&
-            g.period === newGrade.period &&
-            (g.subjectId === newGrade.subjectId ||
-              (normalizedSubject !== '' &&
-                (g.subjectName || '').trim().toLowerCase() === normalizedSubject)))
-      );
+    for (const rawGrade of incomingGrades) {
+      const newGrade = stampGradeAcademicYear(rawGrade);
+      const existingIndex = next.findIndex((g) => isSameGradeSlot(g, newGrade));
       if (existingIndex >= 0) {
         next[existingIndex] = { ...next[existingIndex], ...newGrade, id: next[existingIndex].id };
       } else {
@@ -1324,21 +1579,12 @@ export default function App() {
     return next;
   };
 
-  const handleUpdateGrade = (newGrade: GradeRecord) => {
+  const handleUpdateGrade = (rawGrade: GradeRecord) => {
+    const newGrade = stampGradeAcademicYear(rawGrade);
     const updated = upsertGradesIntoList(grades, [newGrade]);
     setGrades(updated);
 
-    const normalizedSubject = (newGrade.subjectName || '').trim().toLowerCase();
-    const persistedGrade =
-      updated.find(
-        (g) =>
-          g.id === newGrade.id ||
-          (g.studentId === newGrade.studentId &&
-            g.period === newGrade.period &&
-            (g.subjectId === newGrade.subjectId ||
-              (normalizedSubject !== '' &&
-                (g.subjectName || '').trim().toLowerCase() === normalizedSubject)))
-      ) || newGrade;
+    const persistedGrade = updated.find((g) => isSameGradeSlot(g, newGrade)) || newGrade;
 
     const newLog: AuditLogItem = {
       id: `log-${Date.now()}`,
@@ -1347,7 +1593,7 @@ export default function App() {
       userName: currentTeacher?.fullName || currentUser?.fullName || 'Professor Responsável',
       userRole: 'Professor',
       action: 'LANCAMENTO_NOTA',
-      details: `Lançamento de notas em ${newGrade.subjectName} para o aluno ${newGrade.studentName} (MT: ${newGrade.mt ?? '--'}).`,
+      details: `Lançamento de notas em ${newGrade.subjectName} (${newGrade.academicYear || academicYear}) para o aluno ${newGrade.studentName} (MT: ${newGrade.mt ?? '--'}).`,
       timestamp: new Date().toISOString().replace('T', ' ').slice(0, 19),
     };
     const updatedLogs = [newLog, ...auditLogs];
@@ -1359,25 +1605,15 @@ export default function App() {
     });
   };
 
-  const handleUpdateGradesBatch = (incomingGrades: GradeRecord[]) => {
-    if (incomingGrades.length === 0) return;
+  const handleUpdateGradesBatch = (rawIncomingGrades: GradeRecord[]) => {
+    if (rawIncomingGrades.length === 0) return;
+    const incomingGrades = rawIncomingGrades.map(stampGradeAcademicYear);
     const updated = upsertGradesIntoList(grades, incomingGrades);
     setGrades(updated);
 
-    const persistedGrades: GradeRecord[] = incomingGrades.map((ng) => {
-      const normalizedSubject = (ng.subjectName || '').trim().toLowerCase();
-      return (
-        updated.find(
-          (g) =>
-            g.id === ng.id ||
-            (g.studentId === ng.studentId &&
-              g.period === ng.period &&
-              (g.subjectId === ng.subjectId ||
-                (normalizedSubject !== '' &&
-                  (g.subjectName || '').trim().toLowerCase() === normalizedSubject)))
-        ) || ng
-      );
-    });
+    const persistedGrades: GradeRecord[] = incomingGrades.map(
+      (ng) => updated.find((g) => isSameGradeSlot(g, ng)) || ng
+    );
 
     const sample = incomingGrades[0];
     const newLog: AuditLogItem = {
@@ -2751,9 +2987,15 @@ export default function App() {
     }
 
     const treasurerName = currentUser?.fullName || 'Tesoureiro';
+    const targetStudentForYear = students.find((s) => s.id === newInvoice.studentId);
     const stampedInvoice: Invoice = {
       ...newInvoice,
       category: newInvoice.category || 'propina',
+      academicYear:
+        newInvoice.academicYear ||
+        normalizeAcademicYear(academicYear) ||
+        targetStudentForYear?.academicYear ||
+        activeInstitutionYear,
       registeredByUserId: currentUser?.id,
       registeredByName: treasurerName,
       registeredByRole: 'Tesoureiro'
@@ -2882,7 +3124,8 @@ export default function App() {
       studentProcessNumber: targetStudent.processNumber,
       invoiceNumber: invNo,
       category: 'matricula',
-      monthReference: 'Ano Lectivo 2026/2027',
+      academicYear: normalizeAcademicYear(academicYear || targetStudent.academicYear),
+      monthReference: `Ano Lectivo ${normalizeAcademicYear(academicYear || targetStudent.academicYear)}`,
       description: feeLabel,
       amountDueAoa: payload.amountAoa,
       penaltyAoa: 0,
@@ -3443,23 +3686,29 @@ export default function App() {
       return;
     }
 
+    const stampedRecords: AttendanceRecord[] = newRecords.map((rec) => ({
+      ...rec,
+      academicYear:
+        rec.academicYear || classYearMap.get(rec.classId) || normalizeAcademicYear(academicYear)
+    }));
+
     const matchKey = (r: AttendanceRecord) =>
       `${r.studentId}__${r.classId}__${r.subjectName.toLowerCase()}__${r.date}`;
 
     const incomingMap = new Map<string, AttendanceRecord>();
-    newRecords.forEach((rec) => incomingMap.set(matchKey(rec), rec));
+    stampedRecords.forEach((rec) => incomingMap.set(matchKey(rec), rec));
 
     const replacedIds = attendanceRecords
-      .filter((existing) => incomingMap.has(matchKey(existing)) && !newRecords.some((n) => n.id === existing.id))
+      .filter((existing) => incomingMap.has(matchKey(existing)) && !stampedRecords.some((n) => n.id === existing.id))
       .map((existing) => existing.id);
 
     const remaining = attendanceRecords.filter(
-      (existing) => !incomingMap.has(matchKey(existing)) && !newRecords.some((n) => n.id === existing.id)
+      (existing) => !incomingMap.has(matchKey(existing)) && !stampedRecords.some((n) => n.id === existing.id)
     );
-    const updatedAttendance = [...newRecords, ...remaining];
+    const updatedAttendance = [...stampedRecords, ...remaining];
     setAttendanceRecords(updatedAttendance);
 
-    const sample = newRecords[0];
+    const sample = stampedRecords[0];
     const newLog: AuditLogItem = {
       id: `log-${Date.now()}`,
       institutionId: currentInstitution?.id,
@@ -3467,7 +3716,7 @@ export default function App() {
       userName: currentTeacher?.fullName || currentUser?.fullName || 'Professor',
       userRole: 'Docente / Professor',
       action: 'REGISTO_FREQUENCIA_DIARIA',
-      details: `Registo diário de frequência (${newRecords.length} alunos) em ${
+      details: `Registo diário de frequência (${stampedRecords.length} alunos) em ${
         sample?.subjectName || 'Disciplina'
       } · ${sample?.className || ''} (${sample?.date || ''}).`,
       timestamp: new Date().toISOString().replace('T', ' ').slice(0, 19)
@@ -3477,8 +3726,345 @@ export default function App() {
 
     commitCloudChanges({
       ...(replacedIds.length > 0 ? { deletes: { attendance: replacedIds } } : {}),
-      upserts: { attendance: newRecords, auditLogs: [newLog] },
+      upserts: { attendance: stampedRecords, auditLogs: [newLog] },
       fkContext: { institutions, classes, students, teachers }
+    });
+  };
+
+  // =========================================================================
+  // HANDLERS MULTI-ANO LECTIVO & TRANSIÇÃO DE ALUNOS (Exclusivo Admin Escolar)
+  // =========================================================================
+  const handleSaveAcademicYears = (
+    updatedYears: AcademicYearEntry[],
+    nextActiveYear: string,
+    auditDetails: string
+  ) => {
+    if (!isSchoolAdminRole || !currentInstitution) {
+      setAccessDeniedNotice(
+        'Restrição de Segurança: Apenas o Administrador Escolar pode gerir anos lectivos.'
+      );
+      setTimeout(() => setAccessDeniedNotice(null), 5000);
+      return;
+    }
+
+    const normActive = normalizeAcademicYear(nextActiveYear);
+    const updatedInst: Institution = {
+      ...currentInstitution,
+      activeAcademicYear: normActive,
+      academicYears: updatedYears
+    };
+
+    const updatedInstitutions = institutions.map((i) =>
+      i.id === updatedInst.id ? updatedInst : i
+    );
+    setInstitutions(updatedInstitutions);
+    setCurrentInstitution(updatedInst);
+
+    const newLog: AuditLogItem = {
+      id: `log-${Date.now()}`,
+      institutionId: currentInstitution.id,
+      institutionName: currentInstitution.name,
+      userName: currentUser?.fullName || 'Administrador Escolar',
+      userRole: 'Administrador Escolar',
+      action: 'GESTAO_ANOS_LECTIVOS',
+      details: auditDetails,
+      timestamp: new Date().toISOString().replace('T', ' ').slice(0, 19)
+    };
+    setAuditLogs((prev) => [newLog, ...prev]);
+
+    commitCloudChanges({
+      upserts: {
+        institutions: [updatedInst],
+        auditLogs: [newLog]
+      },
+      fkContext: { institutions: updatedInstitutions, classes, students, teachers }
+    });
+  };
+
+  const handleCreateClassesBatch = (newClasses: ClassRoom[], auditDetails: string) => {
+    if (!isSchoolAdminRole || !currentInstitution || newClasses.length === 0) return;
+
+    const updatedClasses = [...newClasses, ...classes];
+    setClasses(updatedClasses);
+
+    const activeYearClsCount = updatedClasses.filter(
+      (c) =>
+        c.institutionId === currentInstitution.id &&
+        normalizeAcademicYear(c.academicYear) === activeInstitutionYear
+    ).length;
+
+    const updatedInst: Institution = {
+      ...currentInstitution,
+      currentClassesCount: Math.max(activeYearClsCount, currentInstitution.currentClassesCount)
+    };
+    const updatedInstitutions = institutions.map((i) =>
+      i.id === updatedInst.id ? updatedInst : i
+    );
+    setInstitutions(updatedInstitutions);
+    setCurrentInstitution(updatedInst);
+
+    const newLog: AuditLogItem = {
+      id: `log-${Date.now()}`,
+      institutionId: currentInstitution.id,
+      institutionName: currentInstitution.name,
+      userName: currentUser?.fullName || 'Administrador Escolar',
+      userRole: 'Administrador Escolar',
+      action: 'CRIACAO_TURMAS_LOTE',
+      details: auditDetails,
+      timestamp: new Date().toISOString().replace('T', ' ').slice(0, 19)
+    };
+    setAuditLogs((prev) => [newLog, ...prev]);
+
+    commitCloudChanges({
+      upserts: {
+        classes: newClasses,
+        institutions: [updatedInst],
+        auditLogs: [newLog]
+      },
+      fkContext: { institutions: updatedInstitutions, classes: updatedClasses, students, teachers }
+    });
+  };
+
+  const handleExecuteYearTransition = async (payload: ExecuteYearTransitionPayload) => {
+    if (!isSchoolAdminRole || !currentInstitution) {
+      setAccessDeniedNotice(
+        'Restrição de Segurança: Apenas o Administrador Escolar pode executar a transição de ano lectivo.'
+      );
+      setTimeout(() => setAccessDeniedNotice(null), 5000);
+      return;
+    }
+
+    const normSource = normalizeAcademicYear(payload.sourceYear);
+    const normTarget = normalizeAcademicYear(payload.targetYear);
+    const nowIso = new Date().toISOString();
+
+    // 1. Adicionar novas turmas criadas automaticamente no destino
+    const allClassesWithNew = [...payload.newClassesToCreate, ...classes];
+    const classById = new Map<string, ClassRoom>();
+    allClassesWithNew.forEach((c) => classById.set(c.id, c));
+
+    // 2. Actualizar alunos preservando 100% do histórico em student.academicHistory
+    const itemByStudentId = new Map(payload.items.map((it) => [it.studentId, it]));
+    const changedStudents: Student[] = [];
+    const sourceClassByStudentId = new Map<string, string>();
+
+    const updatedStudents = students.map((stu) => {
+      const item = itemByStudentId.get(stu.id);
+      if (!item) return stu;
+
+      sourceClassByStudentId.set(stu.id, item.sourceClassId);
+      const prevHistory = (stu.academicHistory || []).filter(
+        (h) => normalizeAcademicYear(h.academicYear) !== normSource
+      );
+      const nextHistory = [...prevHistory, item.historyEntry].sort((a, b) =>
+        compareAcademicYearsAsc(a.academicYear, b.academicYear)
+      );
+
+      let nextStudent: Student;
+      if (item.action === 'promote' || item.action === 'repeat') {
+        const targetCls = item.targetClassId ? classById.get(item.targetClassId) : undefined;
+        nextStudent = {
+          ...stu,
+          academicYear: normTarget,
+          subsystemCode: item.targetSubsystemCode,
+          gradeLevel: item.targetGradeLevel,
+          courseName: item.targetCourseName,
+          classId: targetCls ? targetCls.id : item.targetClassId,
+          className: targetCls ? targetCls.name : 'Sem Turma Atribuída',
+          shift: targetCls ? targetCls.shift : item.targetShift,
+          academicStatus: 'matriculado',
+          ...(payload.resetEnrollmentFeeStatus
+            ? {
+                enrollmentFeePaid: false,
+                enrollmentReceiptNumber: undefined
+              }
+            : {}),
+          academicHistory: nextHistory
+        };
+      } else {
+        const terminalStatus: Student['academicStatus'] =
+          item.action === 'graduate'
+            ? 'concluido'
+            : item.action === 'transfer'
+            ? 'transferido'
+            : 'desistente';
+        nextStudent = {
+          ...stu,
+          academicStatus: terminalStatus,
+          academicHistory: nextHistory
+        };
+      }
+
+      changedStudents.push(nextStudent);
+      return nextStudent;
+    });
+
+    // 3. Arquivar turmas do ano de origem (se encerrado) e recalcular contagens das turmas do destino
+    const changedClassesMap = new Map<string, ClassRoom>();
+    payload.newClassesToCreate.forEach((c) => changedClassesMap.set(c.id, c));
+
+    const updatedClasses = allClassesWithNew.map((cls) => {
+      if (cls.institutionId !== currentInstitution.id) return cls;
+      const clsYear = normalizeAcademicYear(cls.academicYear);
+
+      if (payload.closeSourceYear && clsYear === normSource && cls.status !== 'arquivada') {
+        const archived: ClassRoom = { ...cls, status: 'arquivada' };
+        changedClassesMap.set(archived.id, archived);
+        return archived;
+      }
+
+      if (clsYear === normTarget) {
+        const newCount = updatedStudents.filter(
+          (s) =>
+            s.institutionId === currentInstitution.id &&
+            s.classId === cls.id &&
+            normalizeAcademicYear(s.academicYear) === normTarget
+        ).length;
+        if (newCount !== cls.enrolledStudentsCount || changedClassesMap.has(cls.id)) {
+          const refreshed: ClassRoom = { ...cls, enrolledStudentsCount: newCount };
+          changedClassesMap.set(refreshed.id, refreshed);
+          return refreshed;
+        }
+      }
+      return cls;
+    });
+
+    // 4. Etiquetar notas, frequências e facturas legadas (sem academicYear) do ano de origem para isolamento permanente
+    const transitionedIds = new Set(payload.items.map((it) => it.studentId));
+    const changedGrades: GradeRecord[] = [];
+    const updatedGrades = grades.map((g) => {
+      if (!transitionedIds.has(g.studentId) || g.academicYear) return g;
+      const srcClsId = sourceClassByStudentId.get(g.studentId);
+      if (!g.classId || g.classId === srcClsId) {
+        const tagged: GradeRecord = { ...g, academicYear: normSource };
+        changedGrades.push(tagged);
+        return tagged;
+      }
+      return g;
+    });
+
+    const changedAttendance: AttendanceRecord[] = [];
+    const updatedAttendance = attendanceRecords.map((a) => {
+      if (!transitionedIds.has(a.studentId) || a.academicYear) return a;
+      const srcClsId = sourceClassByStudentId.get(a.studentId);
+      if (!a.classId || a.classId === srcClsId) {
+        const tagged: AttendanceRecord = { ...a, academicYear: normSource };
+        changedAttendance.push(tagged);
+        return tagged;
+      }
+      return a;
+    });
+
+    const changedInvoices: Invoice[] = [];
+    const updatedInvoices = invoices.map((inv) => {
+      if (!transitionedIds.has(inv.studentId) || inv.academicYear) return inv;
+      const tagged: Invoice = { ...inv, academicYear: normSource };
+      changedInvoices.push(tagged);
+      return tagged;
+    });
+
+    // 5. Actualizar lista de anos lectivos e ano activo na instituição
+    const yearsMap = new Map<string, AcademicYearEntry>();
+    availableAcademicYears.forEach((y) => {
+      yearsMap.set(normalizeAcademicYear(y.year), { ...y, year: normalizeAcademicYear(y.year) });
+    });
+    if (!yearsMap.has(normSource)) {
+      yearsMap.set(normSource, { year: normSource, status: 'activo' });
+    }
+    if (!yearsMap.has(normTarget)) {
+      yearsMap.set(normTarget, { year: normTarget, status: 'planeado', createdAt: nowIso });
+    }
+
+    const nextActiveYear = payload.setTargetYearAsActive
+      ? normTarget
+      : activeInstitutionYear;
+
+    const updatedYearsList = Array.from(yearsMap.values())
+      .map((entry) => {
+        if (entry.year === normSource && payload.closeSourceYear) {
+          return {
+            ...entry,
+            status: 'encerrado' as const,
+            closedAt: nowIso,
+            closedBy: currentUser?.fullName || 'Administrador Escolar'
+          };
+        }
+        if (entry.year === normTarget && payload.setTargetYearAsActive) {
+          return { ...entry, status: 'activo' as const };
+        }
+        if (
+          payload.setTargetYearAsActive &&
+          entry.year !== normTarget &&
+          entry.status === 'activo'
+        ) {
+          return { ...entry, status: 'planeado' as const };
+        }
+        return entry;
+      })
+      .sort((a, b) => compareAcademicYearsAsc(b.year, a.year));
+
+    const updatedInst: Institution = {
+      ...currentInstitution,
+      activeAcademicYear: nextActiveYear,
+      academicYears: updatedYearsList,
+      currentClassesCount: updatedClasses.filter(
+        (c) =>
+          c.institutionId === currentInstitution.id &&
+          normalizeAcademicYear(c.academicYear) === nextActiveYear
+      ).length
+    };
+    const updatedInstitutions = institutions.map((i) =>
+      i.id === updatedInst.id ? updatedInst : i
+    );
+
+    const promotedCount = payload.items.filter((i) => i.action === 'promote').length;
+    const repeatedCount = payload.items.filter((i) => i.action === 'repeat').length;
+    const graduatedCount = payload.items.filter((i) => i.action === 'graduate').length;
+
+    const newLog: AuditLogItem = {
+      id: `log-${Date.now()}`,
+      institutionId: currentInstitution.id,
+      institutionName: currentInstitution.name,
+      userName: currentUser?.fullName || 'Administrador Escolar',
+      userRole: 'Administrador Escolar',
+      action: 'TRANSICAO_ANO_LECTIVO',
+      details: `Transição ${normSource} → ${normTarget}: ${payload.items.length} aluno(s) (${promotedCount} promovido(s), ${repeatedCount} retido(s), ${graduatedCount} concluído(s)). ${payload.newClassesToCreate.length} turma(s) auto-criada(s).${
+        payload.closeSourceYear ? ` Ano ${normSource} encerrado.` : ''
+      }`,
+      timestamp: nowIso.replace('T', ' ').slice(0, 19)
+    };
+
+    // Aplicar no estado React
+    setStudents(updatedStudents);
+    setClasses(updatedClasses);
+    if (changedGrades.length > 0) setGrades(updatedGrades);
+    if (changedAttendance.length > 0) setAttendanceRecords(updatedAttendance);
+    if (changedInvoices.length > 0) setInvoices(updatedInvoices);
+    setInstitutions(updatedInstitutions);
+    setCurrentInstitution(updatedInst);
+    setAuditLogs((prev) => [newLog, ...prev]);
+
+    if (payload.setTargetYearAsActive) {
+      setAcademicYear(normTarget);
+    }
+
+    // Sincronizar atomicamente com o Supabase
+    await commitCloudChanges({
+      upserts: {
+        institutions: [updatedInst],
+        ...(changedClassesMap.size > 0 ? { classes: Array.from(changedClassesMap.values()) } : {}),
+        ...(changedStudents.length > 0 ? { students: changedStudents } : {}),
+        ...(changedGrades.length > 0 ? { grades: changedGrades } : {}),
+        ...(changedAttendance.length > 0 ? { attendance: changedAttendance } : {}),
+        ...(changedInvoices.length > 0 ? { invoices: changedInvoices } : {}),
+        auditLogs: [newLog]
+      },
+      fkContext: {
+        institutions: updatedInstitutions,
+        classes: updatedClasses,
+        students: updatedStudents,
+        teachers
+      }
     });
   };
 
@@ -3810,6 +4396,9 @@ export default function App() {
             setActiveRole(role);
           }}
           academicYear={academicYear}
+          availableAcademicYears={currentInstitution ? availableAcademicYears : []}
+          activeInstitutionYear={currentInstitution ? activeInstitutionYear : undefined}
+          onChangeAcademicYear={currentInstitution ? (yr) => setAcademicYear(normalizeAcademicYear(yr)) : undefined}
           currentTab={currentTab}
           onOpenSearch={() => setIsSearchOpen(true)}
           currentUser={currentUser}
@@ -3818,8 +4407,8 @@ export default function App() {
           onOpenInstallPWA={() => setIsPWAInstallModalOpen(true)}
           onOpenMemoryModal={isSchoolAdminRole || isSuperAdminRole ? () => setIsMemoryModalOpen(true) : undefined}
           onNavigateTab={handleSelectTab}
-          students={isStudentOrGuardian ? authorizedStudentPortalStudents : students}
-          classes={isStudentOrGuardian ? scopedStudentClasses : classes}
+          students={isStudentOrGuardian ? authorizedStudentPortalStudentsForYear : yearScopedStudents}
+          classes={isStudentOrGuardian ? scopedStudentClasses : yearScopedClasses}
           teachers={isStudentOrGuardian ? [] : teachers}
           subjects={subjects}
           schoolUsers={isStudentOrGuardian ? [] : schoolUsers}
@@ -3849,6 +4438,30 @@ export default function App() {
               >
                 ✕
               </button>
+            </div>
+          )}
+
+          {/* Banner de Consulta de Ano Lectivo Histórico / Encerrado */}
+          {isViewingHistoricalYear && currentTab !== 'academic_years' && (
+            <div className="mb-4 px-4 py-3 bg-amber-50 border border-amber-300 rounded-xl text-xs text-amber-950 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-200/80 text-amber-900 font-extrabold uppercase text-[10px]">
+                  {selectedYearEntry?.status === 'encerrado' ? 'Ano Encerrado' : 'Modo Histórico'}
+                </span>
+                <span className="font-medium">
+                  A consultar os registos preservados do ano lectivo{' '}
+                  <strong className="tabular-nums">{academicYear}</strong> (turmas, alunos, pautas, faltas e propinas desse período).
+                </span>
+              </div>
+              {normalizeAcademicYear(academicYear) !== normalizeAcademicYear(activeInstitutionYear) && (
+                <button
+                  type="button"
+                  onClick={() => setAcademicYear(activeInstitutionYear)}
+                  className="px-3 py-1.5 rounded-lg bg-[#067836] hover:bg-[#055f2a] text-white font-bold text-[11px] transition cursor-pointer shrink-0"
+                >
+                  Voltar ao Ano Activo ({activeInstitutionYear})
+                </button>
+              )}
             </div>
           )}
 
@@ -4055,12 +4668,14 @@ export default function App() {
                   currentTab === 'student_archive') && (
                 <StudentPortal
                   currentInstitution={currentInstitution}
-                  students={authorizedStudentPortalStudents}
+                  students={authorizedStudentPortalStudentsForYear}
                   grades={scopedStudentGrades}
                   invoices={scopedStudentInvoices}
                   classes={scopedStudentClasses}
                   currentUser={currentUser}
                   activeRole={activeRole}
+                  academicYear={academicYear}
+                  onOpenAcademicHistory={(stu) => setHistoryModalStudentId(stu.id)}
                   initialTab={
                     currentTab === 'student_attendance'
                       ? 'attendance'
@@ -4088,11 +4703,11 @@ export default function App() {
               {isSchoolAdminRole && currentTab === 'dashboard' && (
                 <InstitutionDashboard
                   currentInstitution={currentInstitution}
-                  students={students}
-                  classes={classes}
+                  students={yearScopedStudents}
+                  classes={yearScopedClasses}
                   teachers={teachers}
-                  invoices={invoices}
-                  grades={grades}
+                  invoices={yearScopedInvoices}
+                  grades={yearScopedGrades}
                   auditLogs={auditLogs}
                   isTreasurer={isTreasurerUser}
                   schoolUsersCount={
@@ -4129,10 +4744,28 @@ export default function App() {
                   />
                 )}
 
+              {isSchoolAdminRole && currentTab === 'academic_years' && (
+                <AcademicYearTransitionManager
+                  currentInstitution={currentInstitution}
+                  selectedAcademicYear={academicYear}
+                  onSelectAcademicYear={(yr) => setAcademicYear(normalizeAcademicYear(yr))}
+                  classes={classes}
+                  students={students}
+                  grades={grades}
+                  invoices={invoices}
+                  attendanceRecords={attendanceRecords}
+                  customSubjects={subjects.filter((s) => s.institutionId === currentInstitution.id)}
+                  currentUserName={currentUser?.fullName || 'Administrador Escolar'}
+                  onSaveAcademicYears={handleSaveAcademicYears}
+                  onCreateClassesBatch={handleCreateClassesBatch}
+                  onExecuteYearTransition={handleExecuteYearTransition}
+                />
+              )}
+
               {isSchoolAdminRole && currentTab === 'school_users' && (
                 <SchoolUsersManager
                   currentInstitution={currentInstitution}
-                  classes={classes}
+                  classes={yearScopedClasses}
                   users={schoolUsers}
                   teachers={teachers}
                   customSubjects={subjects.filter((s) => s.institutionId === currentInstitution.id)}
@@ -4161,9 +4794,10 @@ export default function App() {
                 <ClassesManager
                   key={openClassModalKey}
                   currentInstitution={currentInstitution}
-                  classes={classes}
+                  classes={yearScopedClasses}
                   teachers={teachers}
-                  students={students}
+                  students={yearScopedStudents}
+                  academicYear={academicYear}
                   customSubjects={subjects.filter((s) => s.institutionId === currentInstitution.id)}
                   onAddSubject={handleAddSubject}
                   onAddClass={handleAddClass}
@@ -4192,8 +4826,8 @@ export default function App() {
               {isSchoolAdminRole && currentTab === 'class_lists' && (
                 <ClassListsSheet
                   currentInstitution={currentInstitution}
-                  classes={classes}
-                  students={students}
+                  classes={yearScopedClasses}
+                  students={yearScopedStudents}
                   teachers={teachers}
                   onNavigateTab={handleSelectTab}
                 />
@@ -4224,8 +4858,10 @@ export default function App() {
                 <StudentsManager
                   key={openStudentModalKey}
                   currentInstitution={currentInstitution}
-                  students={students}
-                  classes={classes}
+                  students={yearScopedStudents}
+                  classes={yearScopedClasses}
+                  academicYear={academicYear}
+                  onOpenAcademicHistory={(stu) => setHistoryModalStudentId(stu.id)}
                   onAddStudent={handleAddStudent}
                   onUpdateStudent={handleUpdateStudent}
                   onDeleteStudent={handleDeleteStudent}
@@ -4255,9 +4891,10 @@ export default function App() {
               {(isProfessorRole || isSchoolAdminRole) && currentTab === 'attendance' && (
                 <AttendanceManager
                   currentInstitution={currentInstitution}
-                  classes={classes}
-                  students={students}
-                  attendanceRecords={attendanceRecords}
+                  classes={yearScopedClasses}
+                  students={yearScopedStudents}
+                  attendanceRecords={yearScopedAttendance}
+                  academicYear={academicYear}
                   customSubjects={subjects.filter((s) => s.institutionId === currentInstitution.id)}
                   currentUser={currentUser}
                   activeRole={activeRole}
@@ -4277,7 +4914,7 @@ export default function App() {
                 <TeachersManager
                   currentInstitution={currentInstitution}
                   teachers={teachers}
-                  classes={classes}
+                  classes={yearScopedClasses}
                   customSubjects={subjects.filter((s) => s.institutionId === currentInstitution.id)}
                   onAddTeacher={handleAddTeacher}
                   onUpdateTeacher={handleUpdateTeacher}
@@ -4288,9 +4925,9 @@ export default function App() {
               {(isProfessorRole || isSchoolAdminRole) && currentTab === 'evaluations' && (
                 <EvaluationCenter
                   currentInstitution={currentInstitution}
-                  classes={classes}
-                  students={students}
-                  grades={grades}
+                  classes={yearScopedClasses}
+                  students={yearScopedStudents}
+                  grades={yearScopedGrades}
                   onUpdateGrade={handleUpdateGrade}
                   onUpdateGradesBatch={handleUpdateGradesBatch}
                   onOpenDocumentGenerator={handleOpenDocFromStudent}
@@ -4332,9 +4969,10 @@ export default function App() {
                 <FinancialManager
                   key={openInvoiceModalKey}
                   currentInstitution={currentInstitution}
-                  invoices={invoices}
-                  students={students}
-                  classes={classes}
+                  invoices={yearScopedInvoices}
+                  students={yearScopedStudents}
+                  classes={yearScopedClasses}
+                  academicYear={academicYear}
                   isTreasurer={isTreasurerUser}
                   currentUser={currentUser}
                   financialNotifications={financialNotifications}
@@ -4344,7 +4982,9 @@ export default function App() {
                   onSendFinancialNotification={handleSendFinancialNotification}
                   initialOpenModal={Boolean(openInvoiceModalKey) && isTreasurerUser}
                   onOpenReceipt={(inv) => {
-                    const found = students.find((s) => s.id === inv.studentId);
+                    const found =
+                      yearScopedStudents.find((s) => s.id === inv.studentId) ||
+                      students.find((s) => s.id === inv.studentId);
                     if (found) {
                       setDocStudentTarget(found);
                       setDocTypeTarget('recibo_propina');
@@ -4357,16 +4997,25 @@ export default function App() {
               {(isSchoolAdminRole || isTreasurerUser || isStudentOrGuardian) && currentTab === 'documents' && (
                 <DocumentCenter
                   currentInstitution={currentInstitution}
-                  students={isStudentOrGuardian ? authorizedStudentPortalStudents : students}
-                  classes={isStudentOrGuardian ? scopedStudentClasses : classes}
-                  invoices={isStudentOrGuardian ? scopedStudentInvoices : invoices}
-                  grades={isStudentOrGuardian ? scopedStudentGrades : grades}
+                  students={
+                    isStudentOrGuardian
+                      ? authorizedStudentPortalStudentsForYear
+                      : yearScopedStudents
+                  }
+                  classes={isStudentOrGuardian ? scopedStudentClasses : yearScopedClasses}
+                  invoices={isStudentOrGuardian ? scopedStudentInvoices : yearScopedInvoices}
+                  grades={isStudentOrGuardian ? scopedStudentGrades : yearScopedGrades}
                   initialStudent={
                     isStudentOrGuardian
                       ? docStudentTarget && authorizedStudentIds.has(docStudentTarget.id)
-                        ? docStudentTarget
-                        : authorizedStudentPortalStudents[0]
+                        ? authorizedStudentPortalStudentsForYear.find(
+                            (s) => s.id === docStudentTarget.id
+                          ) || docStudentTarget
+                        : authorizedStudentPortalStudentsForYear[0]
                       : docStudentTarget
+                        ? yearScopedStudents.find((s) => s.id === docStudentTarget.id) ||
+                          docStudentTarget
+                        : undefined
                   }
                   initialDocType={docTypeTarget}
                   initialPeriod={
@@ -4452,10 +5101,10 @@ export default function App() {
                 <ReportsDashboard
                   currentInstitution={currentInstitution}
                   institutions={institutions}
-                  students={students}
-                  classes={classes}
-                  invoices={invoices}
-                  grades={grades}
+                  students={yearScopedStudents}
+                  classes={yearScopedClasses}
+                  invoices={yearScopedInvoices}
+                  grades={yearScopedGrades}
                   onNavigateTab={handleSelectTab}
                 />
               )}
@@ -4531,6 +5180,26 @@ export default function App() {
         onSeedDemoData={handleSeedDemoData}
         onForceSyncCloud={handleForceSyncCloud}
       />
+
+      {/* Modal Global de Histórico Escolar Multi-Ano do Aluno */}
+      {historyModalStudentId && currentInstitution && (() => {
+        const targetPool = isStudentOrGuardian ? authorizedStudentPortalStudents : students;
+        const fullStudent = targetPool.find((s) => s.id === historyModalStudentId);
+        if (!fullStudent) return null;
+        return (
+          <StudentAcademicHistoryModal
+            student={fullStudent}
+            currentInstitution={currentInstitution}
+            classes={isStudentOrGuardian ? scopedStudentAllClasses : classes.filter((c) => c.institutionId === currentInstitution.id)}
+            grades={isStudentOrGuardian ? scopedStudentAllGrades : grades.filter((g) => g.institutionId === currentInstitution.id)}
+            invoices={isStudentOrGuardian ? scopedStudentAllInvoices : invoices.filter((i) => i.institutionId === currentInstitution.id)}
+            attendanceRecords={isStudentOrGuardian ? scopedStudentAllAttendance : attendanceRecords.filter((a) => !a.institutionId || a.institutionId === currentInstitution.id)}
+            customSubjects={subjects.filter((s) => s.institutionId === currentInstitution.id)}
+            onClose={() => setHistoryModalStudentId(null)}
+            onSelectAcademicYear={(yr) => setAcademicYear(normalizeAcademicYear(yr))}
+          />
+        );
+      })()}
     </div>
   );
 }

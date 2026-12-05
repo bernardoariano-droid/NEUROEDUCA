@@ -11,16 +11,29 @@ import {
   Award,
   School,
   FileSpreadsheet,
-  ClipboardList
+  ClipboardList,
+  BarChart3,
+  PieChart
 } from 'lucide-react';
-import { Institution, Student, ClassRoom, Invoice, GradeRecord } from '../../types';
+import {
+  Institution,
+  Student,
+  ClassRoom,
+  Invoice,
+  GradeRecord,
+  SchoolSubject
+} from '../../types';
 import { formatKwanza } from '../../utils/currency';
 import {
   resolveSubjectsForClass,
-  getGradingScaleConfig,
   isExamAndRecourseEligible,
   formatRoundedGrade
 } from '../../utils/evaluationEngine';
+import {
+  computePerformanceMetrics,
+  evaluateStudentsPerformance,
+  formatPercentPT
+} from '../../utils/academicPerformance';
 import { DocumentExportBar } from '../common/DocumentExportBar';
 import {
   OfficialDocumentHeader,
@@ -35,6 +48,7 @@ import {
   ConsolidatedPautaPeriod,
   buildConsolidatedPautaRows
 } from '../Evaluation/ConsolidatedPautaView';
+import { AcademicPerformancePanel } from './AcademicPerformancePanel';
 
 interface ReportsDashboardProps {
   currentInstitution: Institution | null;
@@ -43,8 +57,12 @@ interface ReportsDashboardProps {
   classes: ClassRoom[];
   invoices: Invoice[];
   grades: GradeRecord[];
+  academicYear?: string;
+  customSubjects?: SchoolSubject[];
   onNavigateTab?: (tab: string) => void;
 }
+
+type ReportSubTab = 'performance' | 'overview' | 'pauta';
 
 export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
   currentInstitution,
@@ -52,9 +70,12 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
   classes,
   invoices,
   grades,
+  academicYear,
+  customSubjects,
   onNavigateTab
 }) => {
   const isGlobal = !currentInstitution;
+  const [activeSubTab, setActiveSubTab] = useState<ReportSubTab>('performance');
 
   const relevantStudents = useMemo(
     () => (isGlobal ? students : students.filter((s) => s.institutionId === currentInstitution.id)),
@@ -78,7 +99,7 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
   const totalCollected = relevantInvoices.reduce((sum, inv) => sum + inv.amountPaidAoa, 0);
   const totalDebt = relevantInvoices.reduce((sum, inv) => sum + inv.balanceAoa, 0);
 
-  // Aproveitamento Escolar Médio
+  // Aproveitamento Escolar Real (Consolidado Anual)
   const relevantGrades = useMemo(
     () =>
       isGlobal
@@ -86,18 +107,26 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
         : grades.filter((g) => g.institutionId === currentInstitution?.id),
     [isGlobal, grades, currentInstitution]
   );
-  const approvedGrades = relevantGrades.filter((g) => {
-    if (g.mt === undefined) return false;
-    const stu = relevantStudents.find((s) => s.id === g.studentId);
-    const cls = relevantClasses.find((c) => c.id === g.classId || c.id === stu?.classId);
-    const threshold = getGradingScaleConfig(
-      cls?.subsystemCode || stu?.subsystemCode,
-      currentInstitution?.pedagogicalConfig
-    ).passingThreshold;
-    return g.mt >= threshold;
-  }).length;
-  const totalGrades = relevantGrades.filter((g) => g.mt !== undefined).length;
-  const approvalRate = totalGrades > 0 ? Math.round((approvedGrades / totalGrades) * 100) : 88;
+
+  const annualSummaryMetrics = useMemo(() => {
+    const evals = evaluateStudentsPerformance({
+      students: relevantStudents,
+      classes: relevantClasses,
+      grades: relevantGrades,
+      period: 'anual',
+      academicYear,
+      customSubjects,
+      pedagogicalConfig: currentInstitution?.pedagogicalConfig
+    });
+    return computePerformanceMetrics(evals, true);
+  }, [
+    relevantStudents,
+    relevantClasses,
+    relevantGrades,
+    academicYear,
+    customSubjects,
+    currentInstitution?.pedagogicalConfig
+  ]);
 
   // Consulta Read-Only de Pautas Oficiais MED (Administração Escolar)
   const [selectedClassId, setSelectedClassId] = useState<string>(relevantClasses[0]?.id || '');
@@ -116,10 +145,10 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
         selectedClass?.subsystemCode,
         selectedClass?.gradeLevel,
         selectedClass?.courseName,
-        undefined,
+        customSubjects,
         selectedClass?.subjects
       ),
-    [selectedClass]
+    [selectedClass, customSubjects]
   );
 
   const classStudents = useMemo(
@@ -261,263 +290,363 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-[#dce7df] print:hidden">
         <div>
           <h1 className="text-xl sm:text-2xl font-extrabold text-[#064e26] tracking-tight">
-            Estatísticas, Pautas e Relatórios Escolares
+            Aproveitamento Escolar, Pautas e Relatórios
           </h1>
           <p className="text-xs text-[#4b6755] mt-0.5">
             {isGlobal
               ? 'Painel Geral de Todas as Instituições · Angola'
-              : `NEUROEDUCA · ${currentInstitution.name} · ${currentInstitution.municipality}, ${currentInstitution.province}`}
+              : `NEUROEDUCA · ${currentInstitution.name} · ${currentInstitution.municipality}, ${currentInstitution.province}${
+                  academicYear ? ` · Ano Lectivo ${academicYear}` : ''
+                }`}
           </p>
         </div>
 
-        <DocumentExportBar
-          targetRef={hasConsolidatedPauta ? pautaReportRef : summaryReportRef}
-          filename={
-            hasConsolidatedPauta && selectedClass
-              ? `PautaGeral_${selectedClass.code}`
-              : 'Relatorio_Estatistico_NEUROEDUCA'
-          }
-          documentTitle={
-            hasConsolidatedPauta && selectedClass
-              ? `Pauta Geral - ${selectedClass.name}`
-              : 'Relatório Estatístico Escolar'
-          }
-          defaultFormat="A4"
-          defaultOrientation={hasConsolidatedPauta ? 'landscape' : 'portrait'}
-        />
-      </div>
-
-      {/* 2. CARTÕES KPI DE RELATÓRIOS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 print:hidden">
-        <div className="bg-white rounded-2xl border border-[#dce7df] p-4 shadow-[0_2px_10px_rgba(2,44,22,0.04)] flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <span className="text-xs font-medium text-[#4b6755] block">Alunos Registados</span>
-            <div className="font-display text-2xl sm:text-3xl font-extrabold text-[#064e26] tabular-nums mt-1">
-              {relevantStudents.length}
-            </div>
-            <span className="text-[11px] text-[#4b6755] block mt-1">
-              {totalMale} M · {totalFemale} F
-            </span>
-          </div>
-          <div className="w-11 h-11 rounded-full bg-[#16a34a] text-white flex items-center justify-center shrink-0 shadow-sm">
-            <Users className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-[#dce7df] p-4 shadow-[0_2px_10px_rgba(2,44,22,0.04)] flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <span className="text-xs font-medium text-[#4b6755] block">Aproveitamento Positivo</span>
-            <div className="font-display text-2xl sm:text-3xl font-extrabold text-[#055827] tabular-nums mt-1">
-              {approvalRate}%
-            </div>
-            <span className="text-[11px] text-[#4b6755] block mt-1">
-              ≥ 5.0 Primário · ≥ 9.5 Sec.–Sup.
-            </span>
-          </div>
-          <div className="w-11 h-11 rounded-full bg-[#1d8cf8] text-white flex items-center justify-center shrink-0 shadow-sm">
-            <Award className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-[#dce7df] p-4 shadow-[0_2px_10px_rgba(2,44,22,0.04)] flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <span className="text-xs font-medium text-[#4b6755] block">Turmas em Funcionamento</span>
-            <div className="font-display text-2xl sm:text-3xl font-extrabold text-[#064e26] tabular-nums mt-1">
-              {relevantClasses.length}
-            </div>
-            <span className="text-[11px] text-[#4b6755] block mt-1">Limite: 45 alunos/sala</span>
-          </div>
-          <div className="w-11 h-11 rounded-full bg-[#f5a623] text-white flex items-center justify-center shrink-0 shadow-sm">
-            <School className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-[#dce7df] p-4 shadow-[0_2px_10px_rgba(2,44,22,0.04)] flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <span className="text-xs font-medium text-[#4b6755] block">Cobrança em Kwanzas</span>
-            <div className="font-display text-2xl sm:text-3xl font-extrabold text-[#055827] tabular-nums mt-1">
-              {totalBilled > 0 ? Math.round((totalCollected / totalBilled) * 100) : 0}%
-            </div>
-            <span className="text-[11px] text-[#4b6755] block mt-1 truncate">
-              {formatKwanza(totalCollected)} cobrados
-            </span>
-          </div>
-          <div className="w-11 h-11 rounded-full bg-[#7c3aed] text-white flex items-center justify-center shrink-0 shadow-sm">
-            <DollarSign className="w-5 h-5" />
-          </div>
-        </div>
-      </div>
-
-      {/* Detailed Statistical Breakdown */}
-      <div
-        ref={summaryReportRef}
-        className={`space-y-4 ${hasConsolidatedPauta ? 'print:hidden' : ''}`}
-      >
-        {!isGlobal && currentInstitution && (
-          <div className="bg-white rounded-2xl border border-[#dce7df] p-4 shadow-[0_2px_10px_rgba(2,44,22,0.04)]">
-            <OfficialDocumentHeader
-              institution={currentInstitution}
-              editable={false}
-              insigniaClassName="h-12 w-auto mx-auto object-contain"
-              extraMeta={
-                <p className="text-xs font-extrabold uppercase tracking-wide pt-1">
-                  RELATÓRIO ESTATÍSTICO E FINANCEIRO INSTITUCIONAL
-                </p>
-              }
-            />
-          </div>
+        {activeSubTab !== 'performance' && (
+          <DocumentExportBar
+            targetRef={
+              activeSubTab === 'pauta' && hasConsolidatedPauta ? pautaReportRef : summaryReportRef
+            }
+            filename={
+              activeSubTab === 'pauta' && hasConsolidatedPauta && selectedClass
+                ? `PautaGeral_${selectedClass.code}`
+                : 'Relatorio_Estatistico_NEUROEDUCA'
+            }
+            documentTitle={
+              activeSubTab === 'pauta' && hasConsolidatedPauta && selectedClass
+                ? `Pauta Geral - ${selectedClass.name}`
+                : 'Relatório Estatístico Escolar'
+            }
+            defaultFormat="A4"
+            defaultOrientation={
+              activeSubTab === 'pauta' && hasConsolidatedPauta ? 'landscape' : 'portrait'
+            }
+          />
         )}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="bg-white rounded-2xl border border-[#dce7df] shadow-[0_2px_10px_rgba(2,44,22,0.04)] overflow-hidden">
-          <div className="bg-gradient-to-r from-[#067836] to-[#149a45] text-white px-5 py-3 flex items-center space-x-2">
-            <Users className="w-4 h-4" />
-            <h3 className="font-bold text-sm">Distribuição de Estudantes por Género</h3>
-          </div>
-
-          <div className="p-5">
-            <div className="space-y-4">
-              <div>
-                <div className="flex justify-between text-xs font-semibold text-[#064e26] mb-1.5">
-                  <span>Rapazes (Masculino)</span>
-                  <span className="tabular-nums">{totalMale} alunos ({Math.round((totalMale / (relevantStudents.length || 1)) * 100)}%)</span>
-                </div>
-                <div className="w-full bg-[#eaf6ee] h-3 rounded-full overflow-hidden border border-[#cde6d5]">
-                  <div
-                    className="bg-[#16a34a] h-full rounded-full"
-                    style={{ width: `${Math.round((totalMale / (relevantStudents.length || 1)) * 100)}%` }}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <div className="flex justify-between text-xs font-semibold text-[#064e26] mb-1.5">
-                  <span>Raparigas (Feminino)</span>
-                  <span className="tabular-nums">{totalFemale} alunas ({Math.round((totalFemale / (relevantStudents.length || 1)) * 100)}%)</span>
-                </div>
-                <div className="w-full bg-[#eaf6ee] h-3 rounded-full overflow-hidden border border-[#cde6d5]">
-                  <div
-                    className="bg-[#1d8cf8] h-full rounded-full"
-                    style={{ width: `${Math.round((totalFemale / (relevantStudents.length || 1)) * 100)}%` }}
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-6 p-3.5 bg-[#f7fbf8] rounded-xl text-xs text-[#4b6755] border border-[#cde6d5]">
-              Paridade de género em conformidade com as metas do Plano Nacional de Desenvolvimento de Angola.
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-[#dce7df] shadow-[0_2px_10px_rgba(2,44,22,0.04)] overflow-hidden">
-          <div className="bg-gradient-to-r from-[#067836] to-[#149a45] text-white px-5 py-3 flex items-center space-x-2">
-            <DollarSign className="w-4 h-4" />
-            <h3 className="font-bold text-sm">Balanço de Propinas &amp; Emolumentos (Kz)</h3>
-          </div>
-
-          <div className="p-5">
-            <div className="space-y-3 text-xs">
-              <div className="flex justify-between p-3 bg-[#f7fbf8] rounded-xl border border-[#cde6d5]">
-                <span className="text-[#4b6755]">Total Facturado em Propinas:</span>
-                <strong className="text-[#064e26] font-bold tabular-nums">{formatKwanza(totalBilled)}</strong>
-              </div>
-
-              <div className="flex justify-between p-3 bg-[#eaf6ee] rounded-xl border border-[#cde6d5]">
-                <span className="text-[#055827]">Total Liquidado (Multicaixa / Banco):</span>
-                <strong className="text-[#067836] font-bold tabular-nums">{formatKwanza(totalCollected)}</strong>
-              </div>
-
-              <div className="flex justify-between p-3 bg-red-50 rounded-xl border border-red-200">
-                <span className="text-red-800">Saldo Pendente / Em Dívida:</span>
-                <strong className="text-red-700 font-bold tabular-nums">{formatKwanza(totalDebt)}</strong>
-              </div>
-            </div>
-
-            <div className="mt-4 text-[11px] text-[#4b6755] italic">
-              * Pagamentos conciliados automaticamente com referências EMIS Multicaixa Express.
-            </div>
-          </div>
-        </div>
-        </div>
       </div>
 
-      {/* CONSULTA READ-ONLY DE PAUTA GERAL CONSOLIDADA (DIREÇÃO ESCOLAR / MED) */}
-      {!isGlobal && currentInstitution && selectedClass && (
-        <div className="space-y-3">
-          <div className="p-4 sm:p-5 bg-white rounded-2xl border border-[#dce7df] shadow-[0_2px_10px_rgba(2,44,22,0.04)] flex flex-col lg:flex-row lg:items-center justify-between gap-3 print:hidden">
-            <div>
-              <h3 className="font-extrabold text-[#064e26] text-sm flex items-center space-x-2">
-                <ClipboardList className="w-4 h-4 text-[#067836]" />
-                <span>Pauta Geral</span>
-              </h3>
-              <p className="text-[11px] text-[#4b6755] mt-0.5">
-                Matriz oficial de consulta e homologação da Direcção Escolar (lançamento individual de notas exclusivo do Docente).
-              </p>
+      {/* Sub-abas de Relatórios */}
+      <div className="flex flex-wrap gap-2 print:hidden">
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('performance')}
+          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+            activeSubTab === 'performance'
+              ? 'bg-gradient-to-r from-[#067836] to-[#149a45] text-white border-transparent shadow-sm'
+              : 'bg-white text-[#064e26] border-[#cde6d5] hover:bg-[#f3f8f5]'
+          }`}
+        >
+          <BarChart3 className="w-4 h-4" />
+          <span>Aproveitamento Escolar (Trimestral / Anual)</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('overview')}
+          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+            activeSubTab === 'overview'
+              ? 'bg-gradient-to-r from-[#067836] to-[#149a45] text-white border-transparent shadow-sm'
+              : 'bg-white text-[#064e26] border-[#cde6d5] hover:bg-[#f3f8f5]'
+          }`}
+        >
+          <PieChart className="w-4 h-4" />
+          <span>Resumo Geral &amp; Financeiro</span>
+        </button>
+
+        {!isGlobal && currentInstitution && (
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('pauta')}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+              activeSubTab === 'pauta'
+                ? 'bg-gradient-to-r from-[#067836] to-[#149a45] text-white border-transparent shadow-sm'
+                : 'bg-white text-[#064e26] border-[#cde6d5] hover:bg-[#f3f8f5]'
+            }`}
+          >
+            <ClipboardList className="w-4 h-4" />
+            <span>Pauta Geral Oficial</span>
+          </button>
+        )}
+      </div>
+
+      {/* ABA 1: APROVEITAMENTO ESCOLAR OFICIAL (TRIMESTRAL, ANUAL, POR TURMA E POR CLASSE) */}
+      {activeSubTab === 'performance' && (
+        <AcademicPerformancePanel
+          currentInstitution={currentInstitution}
+          students={relevantStudents}
+          classes={relevantClasses}
+          grades={relevantGrades}
+          academicYear={academicYear}
+          customSubjects={customSubjects}
+        />
+      )}
+
+      {/* ABA 2: RESUMO GERAL & FINANCEIRO */}
+      {activeSubTab === 'overview' && (
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 print:hidden">
+            <div className="bg-white rounded-2xl border border-[#dce7df] p-4 shadow-[0_2px_10px_rgba(2,44,22,0.04)] flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <span className="text-xs font-medium text-[#4b6755] block">Alunos Registados</span>
+                <div className="font-display text-2xl sm:text-3xl font-extrabold text-[#064e26] tabular-nums mt-1">
+                  {relevantStudents.length}
+                </div>
+                <span className="text-[11px] text-[#4b6755] block mt-1">
+                  {totalMale} M · {totalFemale} F
+                </span>
+              </div>
+              <div className="w-11 h-11 rounded-full bg-[#16a34a] text-white flex items-center justify-center shrink-0 shadow-sm">
+                <Users className="w-5 h-5" />
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-end gap-2 text-xs">
-              <div className="min-w-[220px]">
-                <FunctionalDropdownFilter
-                  label="Período / Trimestre:"
-                  value={selectedPeriod}
-                  onChange={(val) => setSelectedPeriod(val as ConsolidatedPautaPeriod)}
-                  options={periodOptions}
-                  placeholder="Seleccionar período..."
+            <div className="bg-white rounded-2xl border border-[#dce7df] p-4 shadow-[0_2px_10px_rgba(2,44,22,0.04)] flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <span className="text-xs font-medium text-[#4b6755] block">
+                  Taxa de Aprovação (Anual)
+                </span>
+                <div className="font-display text-2xl sm:text-3xl font-extrabold text-[#055827] tabular-nums mt-1">
+                  {formatPercentPT(annualSummaryMetrics.Taxa_Aprovacao)}
+                </div>
+                <span className="text-[11px] text-[#4b6755] block mt-1 tabular-nums">
+                  {annualSummaryMetrics.Aprovados} ap. / {annualSummaryMetrics.Avaliados} aval.
+                </span>
+              </div>
+              <div className="w-11 h-11 rounded-full bg-[#1d8cf8] text-white flex items-center justify-center shrink-0 shadow-sm">
+                <Award className="w-5 h-5" />
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-[#dce7df] p-4 shadow-[0_2px_10px_rgba(2,44,22,0.04)] flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <span className="text-xs font-medium text-[#4b6755] block">
+                  Turmas em Funcionamento
+                </span>
+                <div className="font-display text-2xl sm:text-3xl font-extrabold text-[#064e26] tabular-nums mt-1">
+                  {relevantClasses.length}
+                </div>
+                <span className="text-[11px] text-[#4b6755] block mt-1">
+                  Limite: 45 alunos/sala
+                </span>
+              </div>
+              <div className="w-11 h-11 rounded-full bg-[#f5a623] text-white flex items-center justify-center shrink-0 shadow-sm">
+                <School className="w-5 h-5" />
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-[#dce7df] p-4 shadow-[0_2px_10px_rgba(2,44,22,0.04)] flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <span className="text-xs font-medium text-[#4b6755] block">
+                  Cobrança em Kwanzas
+                </span>
+                <div className="font-display text-2xl sm:text-3xl font-extrabold text-[#055827] tabular-nums mt-1">
+                  {totalBilled > 0 ? Math.round((totalCollected / totalBilled) * 100) : 0}%
+                </div>
+                <span className="text-[11px] text-[#4b6755] block mt-1 truncate">
+                  {formatKwanza(totalCollected)} cobrados
+                </span>
+              </div>
+              <div className="w-11 h-11 rounded-full bg-[#7c3aed] text-white flex items-center justify-center shrink-0 shadow-sm">
+                <DollarSign className="w-5 h-5" />
+              </div>
+            </div>
+          </div>
+
+          <div ref={summaryReportRef} className="space-y-4">
+            {!isGlobal && currentInstitution && (
+              <div className="bg-white rounded-2xl border border-[#dce7df] p-4 shadow-[0_2px_10px_rgba(2,44,22,0.04)]">
+                <OfficialDocumentHeader
+                  institution={currentInstitution}
+                  editable={false}
+                  insigniaClassName="h-12 w-auto mx-auto object-contain"
+                  extraMeta={
+                    <p className="text-xs font-extrabold uppercase tracking-wide pt-1">
+                      RELATÓRIO ESTATÍSTICO E FINANCEIRO INSTITUCIONAL
+                      {academicYear ? ` · ANO LECTIVO ${academicYear}` : ''}
+                    </p>
+                  }
                 />
               </div>
+            )}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="bg-white rounded-2xl border border-[#dce7df] shadow-[0_2px_10px_rgba(2,44,22,0.04)] overflow-hidden">
+                <div className="bg-gradient-to-r from-[#067836] to-[#149a45] text-white px-5 py-3 flex items-center space-x-2">
+                  <Users className="w-4 h-4" />
+                  <h3 className="font-bold text-sm">Distribuição de Estudantes por Género</h3>
+                </div>
 
-              <select
-                value={selectedClass.id}
-                onChange={(e) => setSelectedClassId(e.target.value)}
-                className="bg-[#f7fbf8] border border-[#cde6d5] rounded-xl px-3 py-2.5 font-bold text-[#064e26] focus:border-[#067836] focus:ring-2 focus:ring-[#16a34a]/15 focus:outline-none"
-              >
-                {relevantClasses.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.gradeLevel})
-                  </option>
-                ))}
-              </select>
+                <div className="p-5">
+                  <div className="space-y-4">
+                    <div>
+                      <div className="flex justify-between text-xs font-semibold text-[#064e26] mb-1.5">
+                        <span>Rapazes (Masculino)</span>
+                        <span className="tabular-nums">
+                          {totalMale} alunos (
+                          {Math.round((totalMale / (relevantStudents.length || 1)) * 100)}%)
+                        </span>
+                      </div>
+                      <div className="w-full bg-[#eaf6ee] h-3 rounded-full overflow-hidden border border-[#cde6d5]">
+                        <div
+                          className="bg-[#16a34a] h-full rounded-full"
+                          style={{
+                            width: `${Math.round((totalMale / (relevantStudents.length || 1)) * 100)}%`
+                          }}
+                        />
+                      </div>
+                    </div>
 
-              {onNavigateTab && (
-                <button
-                  onClick={() => onNavigateTab('evaluations')}
-                  className="inline-flex items-center space-x-1.5 bg-[#eaf6ee] hover:bg-[#d7efe0] border border-[#cde6d5] text-[#055827] font-bold px-3.5 py-2.5 rounded-xl transition cursor-pointer"
+                    <div>
+                      <div className="flex justify-between text-xs font-semibold text-[#064e26] mb-1.5">
+                        <span>Raparigas (Feminino)</span>
+                        <span className="tabular-nums">
+                          {totalFemale} alunas (
+                          {Math.round((totalFemale / (relevantStudents.length || 1)) * 100)}%)
+                        </span>
+                      </div>
+                      <div className="w-full bg-[#eaf6ee] h-3 rounded-full overflow-hidden border border-[#cde6d5]">
+                        <div
+                          className="bg-[#1d8cf8] h-full rounded-full"
+                          style={{
+                            width: `${Math.round((totalFemale / (relevantStudents.length || 1)) * 100)}%`
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-6 p-3.5 bg-[#f7fbf8] rounded-xl text-xs text-[#4b6755] border border-[#cde6d5]">
+                    Paridade de género em conformidade com as metas do Plano Nacional de
+                    Desenvolvimento de Angola.
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-white rounded-2xl border border-[#dce7df] shadow-[0_2px_10px_rgba(2,44,22,0.04)] overflow-hidden">
+                <div className="bg-gradient-to-r from-[#067836] to-[#149a45] text-white px-5 py-3 flex items-center space-x-2">
+                  <DollarSign className="w-4 h-4" />
+                  <h3 className="font-bold text-sm">Balanço de Propinas &amp; Emolumentos (Kz)</h3>
+                </div>
+
+                <div className="p-5">
+                  <div className="space-y-3 text-xs">
+                    <div className="flex justify-between p-3 bg-[#f7fbf8] rounded-xl border border-[#cde6d5]">
+                      <span className="text-[#4b6755]">Total Facturado em Propinas:</span>
+                      <strong className="text-[#064e26] font-bold tabular-nums">
+                        {formatKwanza(totalBilled)}
+                      </strong>
+                    </div>
+
+                    <div className="flex justify-between p-3 bg-[#eaf6ee] rounded-xl border border-[#cde6d5]">
+                      <span className="text-[#055827]">
+                        Total Liquidado (Multicaixa / Banco):
+                      </span>
+                      <strong className="text-[#067836] font-bold tabular-nums">
+                        {formatKwanza(totalCollected)}
+                      </strong>
+                    </div>
+
+                    <div className="flex justify-between p-3 bg-red-50 rounded-xl border border-red-200">
+                      <span className="text-red-800">Saldo Pendente / Em Dívida:</span>
+                      <strong className="text-red-700 font-bold tabular-nums">
+                        {formatKwanza(totalDebt)}
+                      </strong>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 text-[11px] text-[#4b6755] italic">
+                    * Pagamentos conciliados automaticamente com referências EMIS Multicaixa
+                    Express.
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* ABA 3: CONSULTA READ-ONLY DE PAUTA GERAL CONSOLIDADA (DIREÇÃO ESCOLAR / MED) */}
+      {activeSubTab === 'pauta' && !isGlobal && currentInstitution && (
+        selectedClass ? (
+          <div className="space-y-3">
+            <div className="p-4 sm:p-5 bg-white rounded-2xl border border-[#dce7df] shadow-[0_2px_10px_rgba(2,44,22,0.04)] flex flex-col lg:flex-row lg:items-center justify-between gap-3 print:hidden">
+              <div>
+                <h3 className="font-extrabold text-[#064e26] text-sm flex items-center space-x-2">
+                  <ClipboardList className="w-4 h-4 text-[#067836]" />
+                  <span>Pauta Geral</span>
+                </h3>
+                <p className="text-[11px] text-[#4b6755] mt-0.5">
+                  Matriz oficial de consulta e homologação da Direcção Escolar (lançamento
+                  individual de notas exclusivo do Docente).
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-end gap-2 text-xs">
+                <div className="min-w-[220px]">
+                  <FunctionalDropdownFilter
+                    label="Período / Trimestre:"
+                    value={selectedPeriod}
+                    onChange={(val) => setSelectedPeriod(val as ConsolidatedPautaPeriod)}
+                    options={periodOptions}
+                    placeholder="Seleccionar período..."
+                  />
+                </div>
+
+                <select
+                  value={selectedClass.id}
+                  onChange={(e) => setSelectedClassId(e.target.value)}
+                  className="bg-[#f7fbf8] border border-[#cde6d5] rounded-xl px-3 py-2.5 font-bold text-[#064e26] focus:border-[#067836] focus:ring-2 focus:ring-[#16a34a]/15 focus:outline-none"
                 >
-                  <ClipboardList className="w-3.5 h-3.5" />
-                  <span>Mini-Pautas &amp; Boletins</span>
+                  {relevantClasses.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({c.gradeLevel})
+                    </option>
+                  ))}
+                </select>
+
+                {onNavigateTab && (
+                  <button
+                    onClick={() => onNavigateTab('evaluations')}
+                    className="inline-flex items-center space-x-1.5 bg-[#eaf6ee] hover:bg-[#d7efe0] border border-[#cde6d5] text-[#055827] font-bold px-3.5 py-2.5 rounded-xl transition cursor-pointer"
+                  >
+                    <ClipboardList className="w-3.5 h-3.5" />
+                    <span>Mini-Pautas &amp; Boletins</span>
+                  </button>
+                )}
+
+                <button
+                  onClick={handleExportPautaCsv}
+                  className="inline-flex items-center space-x-1.5 bg-gradient-to-r from-[#067836] to-[#149a45] hover:from-[#05652d] hover:to-[#11863b] text-white font-bold px-3.5 py-2.5 rounded-xl shadow-sm transition cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  <span>Exportar CSV</span>
                 </button>
-              )}
 
-              <button
-                onClick={handleExportPautaCsv}
-                className="inline-flex items-center space-x-1.5 bg-gradient-to-r from-[#067836] to-[#149a45] hover:from-[#05652d] hover:to-[#11863b] text-white font-bold px-3.5 py-2.5 rounded-xl shadow-sm transition cursor-pointer"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-                <span>Exportar CSV</span>
-              </button>
+                <DocumentExportBar
+                  targetRef={pautaReportRef}
+                  filename={`PautaGeral_${selectedClass.code}`}
+                  documentTitle={`Pauta Geral ${selectedClass.name}`}
+                  defaultFormat="A4"
+                  defaultOrientation="landscape"
+                  compact
+                />
+              </div>
+            </div>
 
-              <DocumentExportBar
-                targetRef={pautaReportRef}
-                filename={`PautaGeral_${selectedClass.code}`}
-                documentTitle={`Pauta Geral ${selectedClass.name}`}
-                defaultFormat="A4"
-                defaultOrientation="landscape"
-                compact
+            <div ref={pautaReportRef}>
+              <ConsolidatedPautaView
+                currentInstitution={currentInstitution}
+                selectedClass={selectedClass}
+                students={classStudents}
+                subjects={classSubjects}
+                grades={relevantGrades}
+                selectedPeriod={selectedPeriod}
               />
             </div>
           </div>
-
-          <div ref={pautaReportRef}>
-            <ConsolidatedPautaView
-              currentInstitution={currentInstitution}
-              selectedClass={selectedClass}
-              students={classStudents}
-              subjects={classSubjects}
-              grades={relevantGrades}
-              selectedPeriod={selectedPeriod}
-            />
+        ) : (
+          <div className="bg-white rounded-2xl border border-[#dce7df] p-10 text-center text-sm text-[#4b6755]">
+            Nenhuma turma encontrada neste ano lectivo para gerar a Pauta Geral.
           </div>
-        </div>
+        )
       )}
     </div>
   );

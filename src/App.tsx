@@ -5105,6 +5105,8 @@ export default function App() {
                   classes={yearScopedClasses}
                   invoices={yearScopedInvoices}
                   grades={yearScopedGrades}
+                  academicYear={academicYear}
+                  customSubjects={subjects.filter((s) => s.institutionId === currentInstitution.id)}
                   onNavigateTab={handleSelectTab}
                 />
               )}

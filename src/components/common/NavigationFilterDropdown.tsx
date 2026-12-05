@@ -1736,12 +1736,13 @@ export const NavigationFilterDropdown: React.FC<NavigationFilterDropdownProps> =
           id: 'adm-mod-rep',
           functionalityId: 'docentes_gestao',
           sectionLabel: 'Administração, Relatórios & Ferramentas',
-          title: 'Estatísticas & Relatórios Oficiais',
-          subtitle: 'Pauta geral consolidada, rácios M/F e cobrança em Kwanzas',
+          title: 'Aproveitamento Escolar & Relatórios Oficiais',
+          subtitle: 'Taxas de aprovação, reprovação e abandono por trimestre, anual, turma e classe',
           badge: 'Relatórios',
-          badgeTone: 'slate',
+          badgeTone: 'emerald',
           icon: <BarChart3 className="w-4 h-4 text-teal-600" />,
-          keywords: 'estatisticas relatorios graficos',
+          keywords:
+            'aproveitamento estatisticas relatorios graficos trimestre anual aprovados reprovados desistentes transferidos abandono taxa matriculados avaliados',
           payload: { tab: 'reports' }
         },
         {

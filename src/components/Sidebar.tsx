@@ -639,7 +639,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <BarChart3 className={iconClass(currentTab === 'reports')} />
-                  <span className="truncate">Relatórios</span>
+                  <span className="truncate">Relatórios &amp; Aproveit.</span>
                 </div>
               </button>
 

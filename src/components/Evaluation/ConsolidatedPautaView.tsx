@@ -21,6 +21,11 @@ import {
   resolveGradeTrimestralComponents,
   evaluateAnnualCouncilDecision
 } from '../../utils/evaluationEngine';
+import {
+  computePerformanceMetrics,
+  evaluateStudentsPerformance,
+  formatPercentPT
+} from '../../utils/academicPerformance';
 import { formatAngolaDate } from '../../utils/currency';
 import { OfficialDocumentHeader } from '../common/OfficialDocumentHeader';
 
@@ -289,6 +294,22 @@ export const ConsolidatedPautaView: React.FC<ConsolidatedPautaViewProps> = ({
       currentInstitution.pedagogicalConfig
     ]
   );
+
+  const classPerformanceMetrics = useMemo(() => {
+    const classWithResolvedSubjects: ClassRoom = {
+      ...selectedClass,
+      subjects
+    };
+    const evals = evaluateStudentsPerformance({
+      students,
+      classes: [classWithResolvedSubjects],
+      grades,
+      period: selectedPeriod,
+      academicYear: selectedClass.academicYear,
+      pedagogicalConfig: currentInstitution.pedagogicalConfig
+    });
+    return computePerformanceMetrics(evals, true);
+  }, [selectedClass, subjects, students, grades, selectedPeriod, currentInstitution.pedagogicalConfig]);
 
   const formatScore = (val?: number) => {
     if (val === undefined || isNaN(val)) return '--';
@@ -689,6 +710,88 @@ export const ConsolidatedPautaView: React.FC<ConsolidatedPautaViewProps> = ({
           </table>
         )}
       </div>
+
+      {/* QUADRO ESTATÍSTICO OFICIAL DE APROVEITAMENTO DA TURMA (9 INDICADORES MED) */}
+      {showStatsFooter && (
+        <div className="px-3 sm:px-4 pt-3 bg-white">
+          <div className="border border-slate-400 rounded-md overflow-hidden">
+            <div className="bg-slate-100 border-b border-slate-300 px-2.5 py-1 flex flex-wrap items-center justify-between gap-2 text-[9px] font-extrabold uppercase tracking-wide text-slate-800">
+              <span>
+                Resumo Estatístico de Aproveitamento da Turma —{' '}
+                {selectedPeriod === 'anual' ? 'ANUAL (CONSOLIDADO)' : trimesterTitle}
+              </span>
+              <span className="font-semibold text-slate-600 normal-case">
+                {classPerformanceMetrics.emRecurso > 0 && selectedPeriod === 'anual'
+                  ? `Inclui ${classPerformanceMetrics.emRecurso} aluno(s) em Recurso/Exame em Reprovados · `
+                  : ''}
+                {classPerformanceMetrics.naoAvaliados > 0
+                  ? `${classPerformanceMetrics.naoAvaliados} sem notas`
+                  : 'Todos os activos avaliados'}
+              </span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-[9px] sm:text-[10px] border-collapse text-center">
+                <thead>
+                  <tr className="bg-slate-50 text-slate-700 font-bold border-b border-slate-300">
+                    <th className="px-1.5 py-1 border-r border-slate-300">Total_Matriculados</th>
+                    <th className="px-1.5 py-1 border-r border-slate-300">Avaliados</th>
+                    <th className="px-1.5 py-1 border-r border-slate-300 text-emerald-800">Aprovados</th>
+                    <th className="px-1.5 py-1 border-r border-slate-300 text-red-700">Reprovados</th>
+                    <th className="px-1.5 py-1 border-r border-slate-300 text-amber-800">Desistentes</th>
+                    <th className="px-1.5 py-1 border-r border-slate-300">Transferidos</th>
+                    <th className="px-1.5 py-1 border-r border-slate-300 text-emerald-800">Taxa_Aprovacao</th>
+                    <th className="px-1.5 py-1 border-r border-slate-300 text-red-700">Taxa_Reprovacao</th>
+                    <th className="px-1.5 py-1 text-amber-800">Taxa_Abandono</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr className="font-extrabold text-slate-900 tabular-nums">
+                    <td className="px-1.5 py-1 border-r border-slate-300">
+                      {classPerformanceMetrics.Total_Matriculados}
+                      <span className="block text-[8px] font-normal text-slate-500">
+                        {classPerformanceMetrics.masculino.Total_Matriculados}M · {classPerformanceMetrics.feminino.Total_Matriculados}F
+                      </span>
+                    </td>
+                    <td className="px-1.5 py-1 border-r border-slate-300">
+                      {classPerformanceMetrics.Avaliados}
+                      <span className="block text-[8px] font-normal text-slate-500">
+                        {classPerformanceMetrics.masculino.Avaliados}M · {classPerformanceMetrics.feminino.Avaliados}F
+                      </span>
+                    </td>
+                    <td className="px-1.5 py-1 border-r border-slate-300 text-emerald-700">
+                      {classPerformanceMetrics.Aprovados}
+                      <span className="block text-[8px] font-normal text-slate-500">
+                        {classPerformanceMetrics.masculino.Aprovados}M · {classPerformanceMetrics.feminino.Aprovados}F
+                      </span>
+                    </td>
+                    <td className="px-1.5 py-1 border-r border-slate-300 text-red-600">
+                      {classPerformanceMetrics.Reprovados}
+                      <span className="block text-[8px] font-normal text-slate-500">
+                        {classPerformanceMetrics.masculino.Reprovados}M · {classPerformanceMetrics.feminino.Reprovados}F
+                      </span>
+                    </td>
+                    <td className="px-1.5 py-1 border-r border-slate-300 text-amber-700">
+                      {classPerformanceMetrics.Desistentes}
+                    </td>
+                    <td className="px-1.5 py-1 border-r border-slate-300 text-slate-700">
+                      {classPerformanceMetrics.Transferidos}
+                    </td>
+                    <td className="px-1.5 py-1 border-r border-slate-300 text-emerald-700 bg-emerald-50/40">
+                      {formatPercentPT(classPerformanceMetrics.Taxa_Aprovacao)}
+                    </td>
+                    <td className="px-1.5 py-1 border-r border-slate-300 text-red-600 bg-red-50/40">
+                      {formatPercentPT(classPerformanceMetrics.Taxa_Reprovacao)}
+                    </td>
+                    <td className="px-1.5 py-1 text-amber-700 bg-amber-50/40">
+                      {formatPercentPT(classPerformanceMetrics.Taxa_Abandono)}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ASSINATURAS OFICIAIS NO RODAPÉ CONFORME MODELO PDF */}
       <div className="pauta-signatures px-4 pt-5 pb-4 bg-white grid grid-cols-1 sm:grid-cols-3 gap-6 text-center text-[10px] text-slate-800">

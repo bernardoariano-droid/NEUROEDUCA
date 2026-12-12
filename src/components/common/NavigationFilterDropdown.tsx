@@ -1434,13 +1434,13 @@ export const NavigationFilterDropdown: React.FC<NavigationFilterDropdownProps> =
         {
           id: 'mun-enroll',
           functionalityId: 'mun_matriculados',
-          sectionLabel: 'Estatísticas de Matrículas',
-          title: 'Matriculados por Género (M/F), Classe, Turma e Escola',
-          subtitle: 'Desagregação completa e consolidado municipal',
-          badge: 'Género M/F',
+          sectionLabel: 'Estatísticas de Alunos & Matrículas',
+          title: 'Estatísticas de Alunos (Faixa Etária, Género, Situação)',
+          subtitle: 'Matriculados, aprovados, reprovados, transferidos, abandono e idades',
+          badge: 'Alunos',
           badgeTone: 'blue',
           icon: <Users className="w-4 h-4 text-sky-600" />,
-          keywords: 'matriculados genero masculino feminino classe turma escola',
+          keywords: 'matriculados alunos genero faixa etaria idade aprovados reprovados transferidos abandono desistentes classe turma escola',
           payload: { tab: 'municipal_enrollment' }
         },
         {
@@ -1448,12 +1448,24 @@ export const NavigationFilterDropdown: React.FC<NavigationFilterDropdownProps> =
           functionalityId: 'mun_consolidado',
           sectionLabel: 'Aproveitamento Escolar',
           title: 'Aproveitamento Escolar por Escola e Pautas Gerais',
-          subtitle: 'Taxa de aprovação, recurso, reprovação e consulta de pautas',
+          subtitle: 'Indicadores trimestrais/anuais MED e consulta de pautas gerais',
           badge: 'Aproveitamento',
           badgeTone: 'amber',
           icon: <Award className="w-4 h-4 text-amber-600" />,
-          keywords: 'aproveitamento pauta aprovados recurso reprovados notas',
+          keywords: 'aproveitamento pauta aprovados recurso reprovados desistentes transferidos taxas trimestre anual',
           payload: { tab: 'municipal_performance' }
+        },
+        {
+          id: 'mun-comm',
+          functionalityId: 'mun_consolidado',
+          sectionLabel: 'Comunicação Oficial',
+          title: 'Comunicados da Direcção Municipal',
+          subtitle: 'Enviar circulares às escolas do município e consultar directivas',
+          badge: 'Comunicados',
+          badgeTone: 'emerald',
+          icon: <Megaphone className="w-4 h-4 text-emerald-600" />,
+          keywords: 'comunicados circulares avisos escolas direccao municipal',
+          payload: { tab: 'municipal_communications' }
         }
       );
 

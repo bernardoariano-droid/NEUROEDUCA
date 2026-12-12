@@ -115,15 +115,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               className={tabClass(currentTab === 'municipal_dashboard')}
             >
               <LayoutDashboard className="w-5 h-5 mb-0.5" />
-              <span className="text-[10px] leading-tight">Consolidado</span>
-            </button>
-
-            <button
-              onClick={() => onSelectTab('municipal_schools')}
-              className={tabClass(currentTab === 'municipal_schools')}
-            >
-              <Building2 className="w-5 h-5 mb-0.5" />
-              <span className="text-[10px] leading-tight">Escolas</span>
+              <span className="text-[10px] leading-tight">Painel</span>
             </button>
 
             <button
@@ -131,7 +123,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               className={tabClass(currentTab === 'municipal_enrollment')}
             >
               <Users className="w-5 h-5 mb-0.5" />
-              <span className="text-[10px] leading-tight">Matriculados</span>
+              <span className="text-[10px] leading-tight">Alunos</span>
             </button>
 
             <button
@@ -140,6 +132,14 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
             >
               <BarChart3 className="w-5 h-5 mb-0.5" />
               <span className="text-[10px] leading-tight">Aproveit.</span>
+            </button>
+
+            <button
+              onClick={() => onSelectTab('municipal_communications')}
+              className={tabClass(currentTab === 'municipal_communications')}
+            >
+              <Megaphone className="w-5 h-5 mb-0.5" />
+              <span className="text-[10px] leading-tight">Comunic.</span>
             </button>
           </>
         ) : isProfessor ? (

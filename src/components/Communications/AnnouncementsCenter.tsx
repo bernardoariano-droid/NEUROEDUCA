@@ -41,6 +41,7 @@ import {
   ANNOUNCEMENT_CATEGORY_LABELS,
   ANNOUNCEMENT_TARGET_GROUP_LABELS,
   isAnnouncementReadByUser,
+  isMunicipalDirectorRoleActive,
   isSchoolAdminSenderAllowed,
   isSuperAdminRoleActive,
   isTreasurerRoleActive
@@ -110,9 +111,24 @@ export const AnnouncementsCenter: React.FC<AnnouncementsCenterProps> = ({
   onDeleteAnnouncement
 }) => {
   const isSuperAdmin = isSuperAdminRoleActive(currentUser, activeRole);
+  const isMunicipalDirector = isMunicipalDirectorRoleActive(currentUser, activeRole);
   const canSendSchool = isSchoolAdminSenderAllowed(currentUser, activeRole);
   const isTreasurer = isTreasurerRoleActive(currentUser);
-  const canSend = isSuperAdmin || canSendSchool;
+  const canSend = isSuperAdmin || isMunicipalDirector || canSendSchool;
+
+  const normalizeMun = (v?: string) =>
+    (v || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim()
+      .toLowerCase();
+
+  const targetScopeInstitutions = useMemo(() => {
+    if (!isMunicipalDirector) return institutions;
+    const targetMun = normalizeMun(currentUser.municipality);
+    if (!targetMun) return institutions;
+    return institutions.filter((i) => normalizeMun(i.municipality) === targetMun);
+  }, [institutions, isMunicipalDirector, currentUser.municipality]);
 
   const [viewFilter, setViewFilter] = useState<'todos' | 'recebidos' | 'enviados' | 'nao_lidos'>(
     'todos'
@@ -197,11 +213,15 @@ export const AnnouncementsCenter: React.FC<AnnouncementsCenterProps> = ({
       const isRead = isAnnouncementReadByUser(item, currentUser);
       const isSentByMeOrMySchool = isSuperAdmin
         ? item.channel === 'super_to_schools'
+        : isMunicipalDirector
+        ? item.channel === 'municipal_to_schools'
         : canSendSchool && item.channel === 'school_to_members';
       const isReceived = isSuperAdmin
         ? false
-        : canSendSchool
+        : isMunicipalDirector
         ? item.channel === 'super_to_schools'
+        : canSendSchool
+        ? item.channel === 'super_to_schools' || item.channel === 'municipal_to_schools'
         : true;
 
       if (viewFilter === 'recebidos' && !isReceived) return false;
@@ -220,6 +240,7 @@ export const AnnouncementsCenter: React.FC<AnnouncementsCenterProps> = ({
     sortedAnnouncements,
     currentUser,
     isSuperAdmin,
+    isMunicipalDirector,
     canSendSchool,
     viewFilter,
     categoryFilter,
@@ -359,6 +380,25 @@ export const AnnouncementsCenter: React.FC<AnnouncementsCenterProps> = ({
       return;
     }
 
+    if (isMunicipalDirector) {
+      if (targetScope === 'selected_schools' && selectedInstitutionIds.length === 0) {
+        setFormError('Seleccione pelo menos uma escola do município destinatária.');
+        return;
+      }
+      onSendAnnouncement({
+        channel: 'municipal_to_schools',
+        title: title.trim(),
+        content: content.trim(),
+        category,
+        priority,
+        targetScope,
+        targetInstitutionIds:
+          targetScope === 'selected_schools' ? selectedInstitutionIds : undefined
+      });
+      setIsComposeOpen(false);
+      return;
+    }
+
     if (canSendSchool) {
       if (selectedGroups.length === 0) {
         setFormError('Seleccione pelo menos um grupo destinatário da escola.');
@@ -393,6 +433,17 @@ export const AnnouncementsCenter: React.FC<AnnouncementsCenterProps> = ({
         ? `Escolas: ${names.join(', ')}`
         : 'Escolas Seleccionadas';
     }
+    if (item.channel === 'municipal_to_schools') {
+      if (item.targetScope === 'all_schools') {
+        return `Todas as Escolas do Município${item.municipality ? ` (${item.municipality})` : ''}`;
+      }
+      const names = (item.targetInstitutionIds || [])
+        .map((id) => institutions.find((i) => i.id === id)?.acronym || institutions.find((i) => i.id === id)?.name)
+        .filter(Boolean);
+      return names.length > 0
+        ? `Escolas do Município: ${names.join(', ')}`
+        : 'Escolas do Município Seleccionadas';
+    }
     const groupLabels = (item.targetGroups || []).map(
       (g) => ANNOUNCEMENT_TARGET_GROUP_LABELS[g] || g
     );
@@ -419,6 +470,15 @@ export const AnnouncementsCenter: React.FC<AnnouncementsCenterProps> = ({
     if (!onDeleteAnnouncement) return false;
     if (isSuperAdmin && item.channel === 'super_to_schools') return true;
     if (
+      isMunicipalDirector &&
+      item.channel === 'municipal_to_schools' &&
+      (!currentUser.municipality ||
+        !item.municipality ||
+        normalizeMun(item.municipality) === normalizeMun(currentUser.municipality))
+    ) {
+      return true;
+    }
+    if (
       canSendSchool &&
       item.channel === 'school_to_members' &&
       currentInstitution &&
@@ -431,14 +491,14 @@ export const AnnouncementsCenter: React.FC<AnnouncementsCenterProps> = ({
 
   const availableSchoolsForFilter = useMemo(() => {
     const q = schoolSearch.trim().toLowerCase();
-    if (!q) return institutions;
-    return institutions.filter(
+    if (!q) return targetScopeInstitutions;
+    return targetScopeInstitutions.filter(
       (i) =>
         i.name.toLowerCase().includes(q) ||
         i.province.toLowerCase().includes(q) ||
         i.municipality.toLowerCase().includes(q)
     );
-  }, [institutions, schoolSearch]);
+  }, [targetScopeInstitutions, schoolSearch]);
 
   const nonStudentSchoolUsers = useMemo(
     () =>
@@ -464,8 +524,10 @@ export const AnnouncementsCenter: React.FC<AnnouncementsCenterProps> = ({
               <p className="text-xs text-slate-500 mt-0.5">
                 {isSuperAdmin
                   ? 'Emissão de circulares e directivas do Super Administrador para os Administradores Escolares'
+                  : isMunicipalDirector
+                  ? `Emissão de circulares da Direcção Municipal de ${currentUser.municipality || 'Educação'} para as escolas do município e directivas recebidas`
                   : canSendSchool
-                  ? `Comunicação institucional de ${currentInstitution?.name || 'Escola'} e circulares recebidas da Administração Geral`
+                  ? `Comunicação institucional de ${currentInstitution?.name || 'Escola'} e circulares recebidas da Direcção Municipal e Administração Geral`
                   : isTreasurer
                   ? `Comunicados recebidos pela Tesouraria / Financeiro · ${currentInstitution?.name || ''}`
                   : `Comunicados oficiais da Direcção Escolar para ${
@@ -535,7 +597,11 @@ export const AnnouncementsCenter: React.FC<AnnouncementsCenterProps> = ({
                   : 'bg-[#f3f7f4] text-slate-700 hover:bg-[#eaf6ee]'
               }`}
             >
-              {canSendSchool ? 'Do Super Admin' : 'Recebidos'}
+              {isMunicipalDirector
+                ? 'Do Super Admin'
+                : canSendSchool
+                ? 'Da Tutela / Super Admin'
+                : 'Recebidos'}
             </button>
           )}
 
@@ -549,7 +615,9 @@ export const AnnouncementsCenter: React.FC<AnnouncementsCenterProps> = ({
                   : 'bg-[#f3f7f4] text-slate-700 hover:bg-[#eaf6ee]'
               }`}
             >
-              {isSuperAdmin ? 'Enviados às Escolas' : 'Enviados pela Escola'}
+              {isSuperAdmin || isMunicipalDirector
+                ? 'Enviados às Escolas'
+                : 'Enviados pela Escola'}
             </button>
           )}
 
@@ -702,6 +770,12 @@ export const AnnouncementsCenter: React.FC<AnnouncementsCenterProps> = ({
                     <span className="text-[#067836]">
                       {activeAnnouncement.channel === 'super_to_schools'
                         ? 'Super Administração → Escolas'
+                        : activeAnnouncement.channel === 'municipal_to_schools'
+                        ? `Direcção Municipal${
+                            activeAnnouncement.municipality
+                              ? ` (${activeAnnouncement.municipality})`
+                              : ''
+                          } → Escolas`
                         : `${activeAnnouncement.institutionName || 'Administração Escolar'} → Comunidade`}
                     </span>
                     <span>·</span>
@@ -810,11 +884,15 @@ export const AnnouncementsCenter: React.FC<AnnouncementsCenterProps> = ({
                   <h2 className="font-display text-base font-extrabold">
                     {isSuperAdmin
                       ? 'Novo Comunicado para Administradores Escolares'
+                      : isMunicipalDirector
+                      ? `Novo Comunicado Municipal (${currentUser.municipality || 'Educação'})`
                       : 'Novo Comunicado Institucional'}
                   </h2>
                   <p className="text-[11px] text-emerald-100">
                     {isSuperAdmin
                       ? 'Canal oficial Super Administrador → Direcções Escolares'
+                      : isMunicipalDirector
+                      ? `Canal oficial Direcção Municipal de ${currentUser.municipality || 'Educação'} → Escolas do Município`
                       : `${currentInstitution?.name || 'Escola'} → Utilizadores, Professores, Financeiro, Alunos & Encarregados`}
                   </p>
                 </div>
@@ -838,11 +916,13 @@ export const AnnouncementsCenter: React.FC<AnnouncementsCenterProps> = ({
                 </div>
               )}
 
-              {/* Destinatários: Super Admin vs Admin Escolar */}
-              {isSuperAdmin ? (
+              {/* Destinatários: Super Admin / Director Municipal vs Admin Escolar */}
+              {isSuperAdmin || isMunicipalDirector ? (
                 <div className="space-y-3 bg-[#f8fbf9] border border-[#dce7df] rounded-xl p-4">
                   <label className="text-xs font-bold text-slate-800 block">
-                    Destinatários (Administradores Escolares)
+                    {isMunicipalDirector
+                      ? `Escolas Destinatárias do Município (${currentUser.municipality || 'Município'})`
+                      : 'Destinatários (Administradores Escolares)'}
                   </label>
                   <div className="flex flex-wrap gap-2">
                     <button
@@ -855,7 +935,11 @@ export const AnnouncementsCenter: React.FC<AnnouncementsCenterProps> = ({
                       }`}
                     >
                       <Building2 className="w-4 h-4" />
-                      <span>Todas as Escolas ({institutions.length})</span>
+                      <span>
+                        {isMunicipalDirector
+                          ? `Todas as Escolas do Município (${targetScopeInstitutions.length})`
+                          : `Todas as Escolas (${targetScopeInstitutions.length})`}
+                      </span>
                     </button>
 
                     <button

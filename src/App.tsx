@@ -540,7 +540,8 @@ export default function App() {
         'municipal_dashboard',
         'municipal_schools',
         'municipal_enrollment',
-        'municipal_performance'
+        'municipal_performance',
+        'municipal_communications'
       ];
       if (!allowedMunicipalTabs.includes(currentTab)) {
         setCurrentTab('municipal_dashboard');
@@ -636,6 +637,7 @@ export default function App() {
         currentUser,
         activeRole,
         currentInstitution,
+        institutions,
         authorizedStudents: authorizedStudentPortalStudents,
         currentTeacher,
         classes
@@ -645,6 +647,7 @@ export default function App() {
       currentUser,
       activeRole,
       currentInstitution,
+      institutions,
       authorizedStudentPortalStudents,
       currentTeacher,
       classes
@@ -3375,6 +3378,76 @@ export default function App() {
       return;
     }
 
+    if (input.channel === 'municipal_to_schools') {
+      if (!isMunicipalDirectorRole) {
+        setAccessDeniedNotice(
+          'Restrição de Segurança: Apenas a Direcção Municipal pode emitir comunicados municipais às escolas.'
+        );
+        setTimeout(() => setAccessDeniedNotice(null), 5000);
+        return;
+      }
+
+      const normMun = (v?: string) =>
+        (v || '')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .trim()
+          .toLowerCase();
+      const directorMun = normMun(currentUser.municipality);
+      const validInstIds = (input.targetInstitutionIds || []).filter((id) =>
+        institutions.some(
+          (i) => i.id === id && (!directorMun || normMun(i.municipality) === directorMun)
+        )
+      );
+
+      const created: Announcement = {
+        id: `com-${Date.now()}`,
+        channel: 'municipal_to_schools',
+        title: input.title,
+        content: input.content,
+        category: input.category,
+        priority: input.priority,
+        createdAt: new Date().toISOString(),
+        senderUserId: currentUser.id,
+        senderName: currentUser.fullName,
+        senderRole: 'director_municipal',
+        senderRoleLabel: `Director Municipal (${currentUser.municipality || 'Educação'})`,
+        senderEmail: currentUser.email,
+        municipality: currentUser.municipality,
+        targetScope: input.targetScope || 'all_schools',
+        targetInstitutionIds:
+          input.targetScope === 'selected_schools' ? validInstIds : undefined,
+        readByUserKeys: []
+      };
+
+      const updatedAnnouncements = [created, ...announcements];
+      setAnnouncements(updatedAnnouncements);
+
+      const newLog: AuditLogItem = {
+        id: `log-${Date.now()}`,
+        userName: currentUser.fullName,
+        userRole: 'Director Municipal',
+        action: 'COMUNICADO_MUNICIPAL',
+        details: `Emissão do comunicado municipal "${created.title}" (${currentUser.municipality || 'Município'}) para ${
+          created.targetScope === 'all_schools'
+            ? 'todas as escolas do município'
+            : `${created.targetInstitutionIds?.length || 0} escola(s)`
+        }.`,
+        timestamp: new Date().toISOString().replace('T', ' ').slice(0, 19)
+      };
+      const updatedLogs = [newLog, ...auditLogs];
+      setAuditLogs(updatedLogs);
+
+      commitCloudChanges({
+        upserts: {
+          announcements: [created],
+          auditLogs: [newLog]
+        },
+        fkContext: { institutions, classes, students, teachers }
+      });
+      return;
+    }
+
     if (input.channel === 'school_to_members') {
       if (!isSchoolAdminSenderAllowed(currentUser, activeRole) || !currentInstitution) {
         setAccessDeniedNotice(
@@ -3470,7 +3543,7 @@ export default function App() {
     if (changedAnnouncement) {
       setAnnouncements(updated);
       markAnnouncementReadInSupabase(announcementId, readKey).then((ok) => {
-        if (!ok && (isSuperAdminRole || isSchoolAdminRole) && changedAnnouncement) {
+        if (!ok && (isSuperAdminRole || isSchoolAdminRole || isMunicipalDirectorRole) && changedAnnouncement) {
           commitCloudChanges({
             upserts: { announcements: [changedAnnouncement] },
             fkContext: { institutions, classes, students, teachers }
@@ -3485,13 +3558,19 @@ export default function App() {
     if (!target) return;
 
     const allowedSuper = isSuperAdminRole && target.channel === 'super_to_schools';
+    const allowedMunicipal =
+      isMunicipalDirectorRole &&
+      target.channel === 'municipal_to_schools' &&
+      (!currentUser?.municipality ||
+        !target.municipality ||
+        target.municipality.trim().toLowerCase() === currentUser.municipality.trim().toLowerCase());
     const allowedSchool =
       isSchoolAdminSenderAllowed(currentUser, activeRole) &&
       target.channel === 'school_to_members' &&
       currentInstitution &&
       target.institutionId === currentInstitution.id;
 
-    if (!allowedSuper && !allowedSchool) {
+    if (!allowedSuper && !allowedMunicipal && !allowedSchool) {
       setAccessDeniedNotice(
         'Restrição de Segurança: Não tem permissão para remover este comunicado.'
       );
@@ -4589,13 +4668,16 @@ export default function App() {
             (currentTab === 'municipal_dashboard' ||
               currentTab === 'municipal_schools' ||
               currentTab === 'municipal_enrollment' ||
-              currentTab === 'municipal_performance') && (
+              currentTab === 'municipal_performance' ||
+              currentTab === 'municipal_communications') && (
               <MunicipalDirectorDashboard
                 currentUser={currentUser!}
+                activeRole={activeRole}
                 institutions={institutions}
                 classes={classes}
                 students={students}
                 teachers={teachers}
+                schoolUsers={schoolUsers}
                 grades={grades}
                 subjects={subjects}
                 activeSection={currentTab as MunicipalSection}
@@ -4604,6 +4686,11 @@ export default function App() {
                   navDeepLink?.tab === 'municipal_schools' ? navDeepLink.institutionId : undefined
                 }
                 navigationKey={navDeepLink?.key}
+                announcements={scopedAnnouncements}
+                onSendAnnouncement={handleSendAnnouncement}
+                onMarkAnnouncementRead={handleMarkAnnouncementRead}
+                onDeleteAnnouncement={handleDeleteAnnouncement}
+                unreadAnnouncementsCount={unreadAnnouncementsCount}
               />
             )}
 

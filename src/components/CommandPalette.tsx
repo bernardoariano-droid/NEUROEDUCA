@@ -423,12 +423,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         }
       });
     }
-    if (q === '' || 'matriculados genero classe turma alunos'.includes(q)) {
+    if (q === '' || 'matriculados genero faixa etaria idade classe turma alunos aprovados reprovados transferidos abandono'.includes(q)) {
       items.push({
         id: 'act-mun-enrollment',
         category: 'Acções Rápidas',
-        title: 'Matriculados (Género M/F, Classe, Turma, Escola)',
-        subtitle: 'Estatística detalhada e consolidada de matrículas municipais',
+        title: 'Estatísticas de Alunos (Faixa Etária, Género, Situação)',
+        subtitle: 'Matriculados, aprovados, reprovados, transferidos, abandono e faixa etária',
         icon: <Users className="w-4 h-4 text-sky-500" />,
         action: () => {
           onClose();
@@ -436,16 +436,29 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         }
       });
     }
-    if (q === '' || 'aproveitamento pauta notas aprovados reprovados'.includes(q)) {
+    if (q === '' || 'aproveitamento pauta notas aprovados reprovados trimestre anual'.includes(q)) {
       items.push({
         id: 'act-mun-perf',
         category: 'Acções Rápidas',
         title: 'Aproveitamento Escolar por Escola',
-        subtitle: 'Acompanhar aprovações, recursos, reprovações e pautas gerais',
+        subtitle: 'Indicadores trimestrais e anuais, taxas e pautas gerais',
         icon: <Award className="w-4 h-4 text-amber-500" />,
         action: () => {
           onClose();
           onNavigateTab('municipal_performance');
+        }
+      });
+    }
+    if (q === '' || 'comunicados circulares avisos escolas direccao municipal'.includes(q)) {
+      items.push({
+        id: 'act-mun-comm',
+        category: 'Acções Rápidas',
+        title: 'Comunicados da Direcção Municipal',
+        subtitle: 'Emitir circulares às escolas do município e ler notificações',
+        icon: <Megaphone className="w-4 h-4 text-emerald-500" />,
+        action: () => {
+          onClose();
+          onNavigateTab('municipal_communications');
         }
       });
     }

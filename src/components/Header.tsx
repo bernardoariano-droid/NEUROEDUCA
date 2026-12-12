@@ -533,7 +533,13 @@ export const Header: React.FC<HeaderProps> = ({
                                 onMarkAnnouncementRead(item.announcementId!);
                               }
                               setShowNotifications(false);
-                              onNavigateTab(isSuperAdmin ? 'super_communications' : 'communications');
+                              onNavigateTab(
+                                isSuperAdmin
+                                  ? 'super_communications'
+                                  : isMunicipalDirector
+                                  ? 'municipal_communications'
+                                  : 'communications'
+                              );
                             }}
                             className="mt-1.5 text-[11px] font-semibold text-[#067836] hover:underline cursor-pointer"
                           >
@@ -543,13 +549,19 @@ export const Header: React.FC<HeaderProps> = ({
                       </div>
                     ))}
                   </div>
-                  {onNavigateTab && !isMunicipalDirector && (
+                  {onNavigateTab && (
                     <div className="px-4 py-2.5 bg-[#f3f7f4] border-t border-[#dce7df] flex items-center justify-between gap-2">
                       <button
                         type="button"
                         onClick={() => {
                           setShowNotifications(false);
-                          onNavigateTab(isSuperAdmin ? 'super_communications' : 'communications');
+                          onNavigateTab(
+                            isSuperAdmin
+                              ? 'super_communications'
+                              : isMunicipalDirector
+                              ? 'municipal_communications'
+                              : 'communications'
+                          );
                         }}
                         className="text-xs font-bold text-[#067836] hover:underline cursor-pointer"
                       >

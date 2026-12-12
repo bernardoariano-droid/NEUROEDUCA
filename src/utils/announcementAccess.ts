@@ -20,10 +20,18 @@ export interface AnnouncementAccessContext {
   currentUser: UserProfile | null;
   activeRole: UserRole;
   currentInstitution: Institution | null;
+  institutions?: Institution[];
   authorizedStudents?: Student[];
   currentTeacher?: Teacher | null;
   classes?: ClassRoom[];
 }
+
+const normalizeMunicipalityText = (value?: string) =>
+  (value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
 
 export function getUserAnnouncementReadKey(user?: UserProfile | null): string {
   if (!user) return '';
@@ -46,6 +54,13 @@ export function isSuperAdminRoleActive(
   activeRole?: UserRole
 ): boolean {
   return user?.role === 'super_admin' || activeRole === 'super_admin';
+}
+
+export function isMunicipalDirectorRoleActive(
+  user?: UserProfile | null,
+  activeRole?: UserRole
+): boolean {
+  return user?.role === 'director_municipal' || activeRole === 'director_municipal';
 }
 
 export function isTreasurerRoleActive(user?: UserProfile | null): boolean {
@@ -95,7 +110,8 @@ export function isSchoolAdminOrTreasurerRole(
 /**
  * Filtra estritamente os comunicados visíveis para o utilizador autenticado.
  * - Super Admin: vê comunicados enviados no canal 'super_to_schools'.
- * - Admin Escolar (não Tesoureiro): vê comunicados 'super_to_schools' destinados à sua escola
+ * - Director Municipal: vê comunicados 'municipal_to_schools' do seu município + 'super_to_schools' relevantes.
+ * - Admin Escolar (não Tesoureiro): vê comunicados 'super_to_schools' e 'municipal_to_schools' destinados à sua escola
  *   + comunicados 'school_to_members' da sua escola.
  * - Tesoureiro (funcionario_financeiro): vê apenas comunicados 'school_to_members' da sua escola
  *   destinados a 'financeiro' ou 'utilizadores'.
@@ -114,6 +130,7 @@ export function filterAnnouncementsForUser(
     currentUser,
     activeRole,
     currentInstitution,
+    institutions = [],
     authorizedStudents = [],
     currentTeacher = null,
     classes = []
@@ -131,7 +148,28 @@ export function filterAnnouncementsForUser(
   }
 
   if (effectiveRole === 'director_municipal') {
-    return [];
+    const targetMun = normalizeMunicipalityText(currentUser.municipality);
+    const munInstIds = new Set(
+      institutions
+        .filter((i) => !targetMun || normalizeMunicipalityText(i.municipality) === targetMun)
+        .map((i) => i.id)
+    );
+
+    return announcements.filter((a) => {
+      if (a.archived) return false;
+      if (a.channel === 'municipal_to_schools') {
+        if (!targetMun) return true;
+        if (normalizeMunicipalityText(a.municipality) === targetMun) return true;
+        return (a.targetInstitutionIds || []).some((id) => munInstIds.has(id));
+      }
+      if (a.channel === 'super_to_schools') {
+        return (
+          a.targetScope === 'all_schools' ||
+          (a.targetInstitutionIds || []).some((id) => munInstIds.has(id))
+        );
+      }
+      return false;
+    });
   }
 
   if (!currentInstitution) return [];
@@ -228,6 +266,7 @@ export function filterAnnouncementsForUser(
 
   // Administrador Escolar (Director Geral, Admin Institucional, Subdirector Pedagógico, Secretário Geral, Coordenador)
   if (isSchoolAdminSenderAllowed(currentUser, activeRole) || isSchoolAdminOrTreasurerRole(currentUser)) {
+    const instMunicipality = normalizeMunicipalityText(currentInstitution.municipality);
     return announcements.filter((a) => {
       if (a.archived) return false;
       if (a.channel === 'super_to_schools') {
@@ -235,6 +274,14 @@ export function filterAnnouncementsForUser(
           a.targetScope === 'all_schools' ||
           (a.targetInstitutionIds || []).includes(instId)
         );
+      }
+      if (a.channel === 'municipal_to_schools') {
+        if ((a.targetInstitutionIds || []).includes(instId)) return true;
+        if (a.targetScope === 'all_schools') {
+          const annMun = normalizeMunicipalityText(a.municipality);
+          return !annMun || !instMunicipality || annMun === instMunicipality;
+        }
+        return false;
       }
       if (a.channel === 'school_to_members') {
         return a.institutionId === instId;

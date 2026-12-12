@@ -248,7 +248,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <LayoutDashboard className={iconClass(currentTab === 'municipal_dashboard')} />
-                  <span className="truncate">Consolidado do Município</span>
+                  <span className="truncate">Painel Consolidado</span>
                 </div>
               </button>
 
@@ -258,7 +258,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <Building2 className={iconClass(currentTab === 'municipal_schools')} />
-                  <span className="truncate">Escolas do Município</span>
+                  <span className="truncate">Escolas &amp; Directores</span>
                 </div>
               </button>
 
@@ -269,7 +269,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <Users className={iconClass(currentTab === 'municipal_enrollment')} />
-                  <span className="truncate">Matriculados (M/F)</span>
+                  <span className="truncate">Alunos &amp; Matrículas</span>
                 </div>
               </button>
 
@@ -281,6 +281,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <BarChart3 className={iconClass(currentTab === 'municipal_performance')} />
                   <span className="truncate">Aproveitamento Escolar</span>
                 </div>
+              </button>
+
+              <SectionLabel title="Comunicação Oficial" />
+              <button
+                onClick={() => handleTabClick('municipal_communications')}
+                className={navItemClass(currentTab === 'municipal_communications')}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <Megaphone className={iconClass(currentTab === 'municipal_communications')} />
+                  <span className="truncate">Comunicados</span>
+                </div>
+                {unreadAnnouncementsCount > 0 && (
+                  <span className="ml-auto px-1.5 py-0.5 text-[10px] font-extrabold rounded-full bg-red-500 text-white tabular-nums">
+                    {unreadAnnouncementsCount}
+                  </span>
+                )}
               </button>
             </>
           ) : isProfessorMode ? (

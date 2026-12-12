@@ -721,7 +721,10 @@ export interface DigitalArchiveDocument {
   reviewNotes?: string;
 }
 
-export type AnnouncementChannel = 'super_to_schools' | 'school_to_members';
+export type AnnouncementChannel =
+  | 'super_to_schools'
+  | 'municipal_to_schools'
+  | 'school_to_members';
 
 export type AnnouncementPriority = 'normal' | 'importante' | 'urgente';
 
@@ -752,6 +755,7 @@ export interface Announcement {
   senderRole: UserRole;
   senderRoleLabel: string;
   senderEmail?: string;
+  municipality?: string;
   institutionId?: string;
   institutionName?: string;
   targetScope?: 'all_schools' | 'selected_schools';

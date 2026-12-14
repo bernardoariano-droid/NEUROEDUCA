@@ -800,6 +800,20 @@ AS $$
     LIMIT 1;
 $$;
 
+CREATE OR REPLACE FUNCTION public.ne_current_province()
+RETURNS TEXT
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, auth, extensions
+AS $$
+    SELECT COALESCE(a.province, NULLIF(a.payload->>'province', ''))
+    FROM public.neuroeduca_accounts a
+    WHERE a.id = public.ne_current_account_id()
+      AND COALESCE(a.status, 'activo') <> 'inactivo'
+    LIMIT 1;
+$$;
+
 CREATE OR REPLACE FUNCTION public.ne_is_school_staff()
 RETURNS BOOLEAN
 LANGUAGE sql
@@ -872,6 +886,7 @@ REVOKE ALL ON FUNCTION public.ne_current_role() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.ne_is_super_admin() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.ne_current_institution_id() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.ne_current_municipality() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.ne_current_province() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.ne_is_school_staff() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.ne_is_school_admin() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.ne_current_student_ids() FROM PUBLIC;
@@ -881,6 +896,7 @@ GRANT EXECUTE ON FUNCTION public.ne_current_role() TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.ne_is_super_admin() TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.ne_current_institution_id() TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.ne_current_municipality() TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.ne_current_province() TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.ne_is_school_staff() TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.ne_is_school_admin() TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.ne_current_student_ids() TO anon, authenticated;
@@ -1227,6 +1243,10 @@ CREATE POLICY ne_institutions_select ON public.neuroeduca_institutions
             public.ne_current_role() = 'director_municipal'
             AND lower(COALESCE(municipality, '')) = lower(COALESCE(public.ne_current_municipality(), ''))
         )
+        OR (
+            public.ne_current_role() = 'director_provincial'
+            AND lower(COALESCE(province, '')) = lower(COALESCE(public.ne_current_province(), ''))
+        )
     );
 CREATE POLICY ne_institutions_insert ON public.neuroeduca_institutions
     FOR INSERT TO anon, authenticated
@@ -1251,6 +1271,13 @@ CREATE POLICY ne_teachers_select ON public.neuroeduca_teachers
                 WHERE lower(COALESCE(municipality, '')) = lower(COALESCE(public.ne_current_municipality(), ''))
             )
         )
+        OR (
+            public.ne_current_role() = 'director_provincial'
+            AND institution_id IN (
+                SELECT id FROM public.neuroeduca_institutions
+                WHERE lower(COALESCE(province, '')) = lower(COALESCE(public.ne_current_province(), ''))
+            )
+        )
     );
 CREATE POLICY ne_teachers_write ON public.neuroeduca_teachers
     FOR ALL TO anon, authenticated
@@ -1267,6 +1294,13 @@ CREATE POLICY ne_classes_select ON public.neuroeduca_classes
             AND institution_id IN (
                 SELECT id FROM public.neuroeduca_institutions
                 WHERE lower(COALESCE(municipality, '')) = lower(COALESCE(public.ne_current_municipality(), ''))
+            )
+        )
+        OR (
+            public.ne_current_role() = 'director_provincial'
+            AND institution_id IN (
+                SELECT id FROM public.neuroeduca_institutions
+                WHERE lower(COALESCE(province, '')) = lower(COALESCE(public.ne_current_province(), ''))
             )
         )
     );
@@ -1287,6 +1321,13 @@ CREATE POLICY ne_subjects_select ON public.neuroeduca_subjects
                 WHERE lower(COALESCE(municipality, '')) = lower(COALESCE(public.ne_current_municipality(), ''))
             )
         )
+        OR (
+            public.ne_current_role() = 'director_provincial'
+            AND institution_id IN (
+                SELECT id FROM public.neuroeduca_institutions
+                WHERE lower(COALESCE(province, '')) = lower(COALESCE(public.ne_current_province(), ''))
+            )
+        )
     );
 CREATE POLICY ne_subjects_write ON public.neuroeduca_subjects
     FOR ALL TO anon, authenticated
@@ -1303,6 +1344,13 @@ CREATE POLICY ne_students_select ON public.neuroeduca_students
             AND institution_id IN (
                 SELECT id FROM public.neuroeduca_institutions
                 WHERE lower(COALESCE(municipality, '')) = lower(COALESCE(public.ne_current_municipality(), ''))
+            )
+        )
+        OR (
+            public.ne_current_role() = 'director_provincial'
+            AND institution_id IN (
+                SELECT id FROM public.neuroeduca_institutions
+                WHERE lower(COALESCE(province, '')) = lower(COALESCE(public.ne_current_province(), ''))
             )
         )
         OR (
@@ -1334,6 +1382,13 @@ CREATE POLICY ne_grades_select ON public.neuroeduca_grades
             )
         )
         OR (
+            public.ne_current_role() = 'director_provincial'
+            AND institution_id IN (
+                SELECT id FROM public.neuroeduca_institutions
+                WHERE lower(COALESCE(province, '')) = lower(COALESCE(public.ne_current_province(), ''))
+            )
+        )
+        OR (
             public.ne_current_role() IN ('aluno', 'encarregado_educacao')
             AND student_id = ANY(public.ne_current_student_ids())
         )
@@ -1353,6 +1408,13 @@ CREATE POLICY ne_attendance_select ON public.neuroeduca_attendance
             AND institution_id IN (
                 SELECT id FROM public.neuroeduca_institutions
                 WHERE lower(COALESCE(municipality, '')) = lower(COALESCE(public.ne_current_municipality(), ''))
+            )
+        )
+        OR (
+            public.ne_current_role() = 'director_provincial'
+            AND institution_id IN (
+                SELECT id FROM public.neuroeduca_institutions
+                WHERE lower(COALESCE(province, '')) = lower(COALESCE(public.ne_current_province(), ''))
             )
         )
         OR (
@@ -1466,12 +1528,39 @@ CREATE POLICY ne_announcements_select ON public.neuroeduca_announcements
             OR institution_id IS NULL
             OR institution_id = public.ne_current_institution_id()
             OR public.ne_current_role() = 'director_municipal'
+            OR public.ne_current_role() = 'director_provincial'
         )
     );
 CREATE POLICY ne_announcements_write ON public.neuroeduca_announcements
     FOR ALL TO anon, authenticated
-    USING (public.ne_is_super_admin() OR (public.ne_is_school_admin() AND institution_id = public.ne_current_institution_id()))
-    WITH CHECK (public.ne_is_super_admin() OR (public.ne_is_school_admin() AND institution_id = public.ne_current_institution_id()));
+    USING (
+        public.ne_is_super_admin()
+        OR (public.ne_is_school_admin() AND institution_id = public.ne_current_institution_id())
+        OR (
+            public.ne_current_role() = 'director_municipal'
+            AND COALESCE(channel, payload->>'channel') = 'municipal_to_schools'
+            AND lower(COALESCE(payload->>'municipality', '')) = lower(COALESCE(public.ne_current_municipality(), ''))
+        )
+        OR (
+            public.ne_current_role() = 'director_provincial'
+            AND COALESCE(channel, payload->>'channel') = 'provincial_to_schools'
+            AND lower(COALESCE(payload->>'province', '')) = lower(COALESCE(public.ne_current_province(), ''))
+        )
+    )
+    WITH CHECK (
+        public.ne_is_super_admin()
+        OR (public.ne_is_school_admin() AND institution_id = public.ne_current_institution_id())
+        OR (
+            public.ne_current_role() = 'director_municipal'
+            AND COALESCE(channel, payload->>'channel') = 'municipal_to_schools'
+            AND lower(COALESCE(payload->>'municipality', '')) = lower(COALESCE(public.ne_current_municipality(), ''))
+        )
+        OR (
+            public.ne_current_role() = 'director_provincial'
+            AND COALESCE(channel, payload->>'channel') = 'provincial_to_schools'
+            AND lower(COALESCE(payload->>'province', '')) = lower(COALESCE(public.ne_current_province(), ''))
+        )
+    );
 
 CREATE POLICY ne_accounts_select ON public.neuroeduca_accounts
     FOR SELECT TO anon, authenticated
@@ -1487,7 +1576,7 @@ CREATE POLICY ne_accounts_insert ON public.neuroeduca_accounts
         OR (
             public.ne_is_school_admin()
             AND institution_id = public.ne_current_institution_id()
-            AND role NOT IN ('super_admin', 'director_municipal')
+            AND role NOT IN ('super_admin', 'director_municipal', 'director_provincial')
         )
     );
 CREATE POLICY ne_accounts_update ON public.neuroeduca_accounts
@@ -1497,7 +1586,7 @@ CREATE POLICY ne_accounts_update ON public.neuroeduca_accounts
         OR (
             public.ne_is_school_admin()
             AND institution_id = public.ne_current_institution_id()
-            AND role NOT IN ('super_admin', 'director_municipal')
+            AND role NOT IN ('super_admin', 'director_municipal', 'director_provincial')
         )
     )
     WITH CHECK (
@@ -1505,7 +1594,7 @@ CREATE POLICY ne_accounts_update ON public.neuroeduca_accounts
         OR (
             public.ne_is_school_admin()
             AND institution_id = public.ne_current_institution_id()
-            AND role NOT IN ('super_admin', 'director_municipal')
+            AND role NOT IN ('super_admin', 'director_municipal', 'director_provincial')
         )
     );
 CREATE POLICY ne_accounts_delete ON public.neuroeduca_accounts
@@ -1515,7 +1604,7 @@ CREATE POLICY ne_accounts_delete ON public.neuroeduca_accounts
         OR (
             public.ne_is_school_admin()
             AND institution_id = public.ne_current_institution_id()
-            AND role NOT IN ('super_admin', 'director_municipal')
+            AND role NOT IN ('super_admin', 'director_municipal', 'director_provincial')
             AND id IS DISTINCT FROM public.ne_current_account_id()
         )
     );
@@ -1534,7 +1623,7 @@ CREATE POLICY ne_school_users_write ON public.neuroeduca_school_users
         OR (
             public.ne_is_school_admin()
             AND institution_id = public.ne_current_institution_id()
-            AND role NOT IN ('super_admin', 'director_municipal')
+            AND role NOT IN ('super_admin', 'director_municipal', 'director_provincial')
         )
     )
     WITH CHECK (
@@ -1542,7 +1631,7 @@ CREATE POLICY ne_school_users_write ON public.neuroeduca_school_users
         OR (
             public.ne_is_school_admin()
             AND institution_id = public.ne_current_institution_id()
-            AND role NOT IN ('super_admin', 'director_municipal')
+            AND role NOT IN ('super_admin', 'director_municipal', 'director_provincial')
         )
     );
 

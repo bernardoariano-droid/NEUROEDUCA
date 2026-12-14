@@ -133,11 +133,19 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     !isSuperAdminMode &&
     (currentUser?.role === 'director_municipal' || activeRole === 'director_municipal');
 
+  const isProvincialDirectorMode =
+    !isStudentMode &&
+    !isProfessorMode &&
+    !isSuperAdminMode &&
+    !isMunicipalDirectorMode &&
+    (currentUser?.role === 'director_provincial' || activeRole === 'director_provincial');
+
   const isTreasurerMode =
     !isStudentMode &&
     !isProfessorMode &&
     !isSuperAdminMode &&
     !isMunicipalDirectorMode &&
+    !isProvincialDirectorMode &&
     currentUser?.role === 'funcionario_financeiro';
 
   const isSchoolAdminMode =
@@ -145,6 +153,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     !isProfessorMode &&
     !isSuperAdminMode &&
     !isMunicipalDirectorMode &&
+    !isProvincialDirectorMode &&
     !isTreasurerMode;
 
   // Identificar estritamente o(s) aluno(s) autorizado(s) na sessão se for modo estudante/encarregado
@@ -462,6 +471,72 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         }
       });
     }
+  } else if (isProvincialDirectorMode) {
+    if (q === '' || 'consolidado provincia municipios estatisticas resumo rendimento'.includes(q)) {
+      items.push({
+        id: 'act-prov-dash',
+        category: 'Acções Rápidas',
+        title: `Consolidado da Província (${currentUser?.province || 'Educação'})`,
+        subtitle: 'Visão agregada por município, escolas, subsistemas, turmas M/F e rendimento',
+        icon: <Building2 className="w-4 h-4 text-emerald-500" />,
+        action: () => {
+          onClose();
+          onNavigateTab('provincial_dashboard');
+        }
+      });
+    }
+    if (q === '' || 'escolas provincia municipios unidades directores'.includes(q)) {
+      items.push({
+        id: 'act-prov-schools',
+        category: 'Acções Rápidas',
+        title: 'Escolas da Província',
+        subtitle: 'Consultar todas as escolas por município sob jurisdição provincial',
+        icon: <Building2 className="w-4 h-4 text-sky-500" />,
+        action: () => {
+          onClose();
+          onNavigateTab('provincial_schools');
+        }
+      });
+    }
+    if (q === '' || 'matriculados municipio genero faixa etaria classe turma alunos aprovados reprovados transferidos abandono'.includes(q)) {
+      items.push({
+        id: 'act-prov-enrollment',
+        category: 'Acções Rápidas',
+        title: 'Estatísticas de Alunos (Município, Classe, Turma M/F)',
+        subtitle: 'Matriculados por município, classe, subsistema, turmas M/F e situação',
+        icon: <Users className="w-4 h-4 text-sky-500" />,
+        action: () => {
+          onClose();
+          onNavigateTab('provincial_enrollment');
+        }
+      });
+    }
+    if (q === '' || 'aproveitamento rendimento media pauta notas aprovados reprovados trimestre anual'.includes(q)) {
+      items.push({
+        id: 'act-prov-perf',
+        category: 'Acções Rápidas',
+        title: 'Aproveitamento & Rendimento Escolar',
+        subtitle: 'Indicadores trimestrais/anuais por município, escola, classe, turma e pautas',
+        icon: <Award className="w-4 h-4 text-amber-500" />,
+        action: () => {
+          onClose();
+          onNavigateTab('provincial_performance');
+        }
+      });
+    }
+    if (q === '' || 'comunicados circulares avisos escolas direccao provincial'.includes(q)) {
+      items.push({
+        id: 'act-prov-comm',
+        category: 'Acções Rápidas',
+        title: 'Comunicados da Direcção Provincial',
+        subtitle: 'Emitir circulares às escolas e municípios da província',
+        icon: <Megaphone className="w-4 h-4 text-emerald-500" />,
+        action: () => {
+          onClose();
+          onNavigateTab('provincial_communications');
+        }
+      });
+    }
   } else if (isTreasurerMode) {
     if (q === '' || 'propina factura pagamento controlo mensal atraso cobranca whatsapp sms tesoureiro'.includes(q)) {
       items.push({
@@ -694,9 +769,15 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     });
   }
 
-  // Pesquisa de Instituições (Super Administrador e Director Municipal no seu município)
-  if (q.length > 0 && (isSuperAdminMode || isMunicipalDirectorMode)) {
-    const baseInstPool = isMunicipalDirectorMode
+  // Pesquisa de Instituições (Super Administrador, Director Provincial na província e Director Municipal no município)
+  if (q.length > 0 && (isSuperAdminMode || isMunicipalDirectorMode || isProvincialDirectorMode)) {
+    const baseInstPool = isProvincialDirectorMode
+      ? institutions.filter(
+          (inst) =>
+            !currentUser?.province ||
+            inst.province.trim().toLowerCase() === currentUser.province.trim().toLowerCase()
+        )
+      : isMunicipalDirectorMode
       ? institutions.filter(
           (inst) =>
             !currentUser?.municipality ||
@@ -722,7 +803,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         icon: <Building2 className="w-4 h-4 text-emerald-600" />,
         action: () => {
           onClose();
-          onNavigateTab(isMunicipalDirectorMode ? 'municipal_schools' : 'super_institutions');
+          onNavigateTab(
+            isProvincialDirectorMode
+              ? 'provincial_schools'
+              : isMunicipalDirectorMode
+              ? 'municipal_schools'
+              : 'super_institutions'
+          );
         }
       });
     });
@@ -766,6 +853,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         { title: 'Escolas do Município', tab: 'municipal_schools', desc: 'Lista e inspecção das escolas sob tutela municipal', icon: <Building2 className="w-4 h-4 text-sky-500" /> },
         { title: 'Matriculados por Género, Classe e Turma', tab: 'municipal_enrollment', desc: 'Estatística de matrículas M/F por escola, turma e consolidado', icon: <Users className="w-4 h-4 text-sky-500" /> },
         { title: 'Aproveitamento Escolar por Escola', tab: 'municipal_performance', desc: 'Taxas de aprovação, recurso, reprovação e consulta de pautas', icon: <Award className="w-4 h-4 text-amber-500" /> }
+      ]
+    : isProvincialDirectorMode
+    ? [
+        { title: 'Consolidado da Província', tab: 'provincial_dashboard', desc: 'Resumo por município, escolas, subsistemas e aproveitamento', icon: <Building2 className="w-4 h-4 text-emerald-500" /> },
+        { title: 'Escolas da Província', tab: 'provincial_schools', desc: 'Lista e inspecção das escolas por município na província', icon: <Building2 className="w-4 h-4 text-sky-500" /> },
+        { title: 'Matriculados por Município, Classe e Turma', tab: 'provincial_enrollment', desc: 'Estatística de matrículas M/F por município, classe e turma', icon: <Users className="w-4 h-4 text-sky-500" /> },
+        { title: 'Aproveitamento & Rendimento Escolar', tab: 'provincial_performance', desc: 'Taxas, médias, rendimento por município/escola e pautas', icon: <Award className="w-4 h-4 text-amber-500" /> }
       ]
     : isTreasurerMode
     ? [

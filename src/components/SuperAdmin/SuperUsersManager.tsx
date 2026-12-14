@@ -27,6 +27,7 @@ import {
 import { Institution, SchoolUser, StoredCredential, UserRole } from '../../types';
 import {
   getAllAngolaMunicipalities,
+  getMunicipalitiesByProvince,
   getProvinceOptionsWithLegacy
 } from '../../data/angolaDivisaoAdministrativa';
 
@@ -121,17 +122,37 @@ export const SuperUsersManager: React.FC<SuperUsersManagerProps> = ({
     schoolUsers.forEach((u) => {
       const inst = institutions.find((i) => i.id === u.institutionId);
       const isMun = u.role === 'director_municipal';
+      const isProv = u.role === 'director_provincial';
       map.set(u.email.toLowerCase(), {
         ...u,
-        institutionName: isMun
+        institutionName: isProv
+          ? `Província de ${u.province || 'Angola'}`
+          : isMun
           ? `Município de ${u.municipality || 'Angola'}${u.province ? ` (${u.province})` : ''}`
           : inst?.name || 'Instituição Registada'
       });
     });
 
-    // Garantir que Directores Municipais presentes nas contas autenticáveis apareçam na tabela
+    // Garantir que Directores Provinciais e Municipais presentes nas contas autenticáveis apareçam na tabela
     accounts.forEach((acc) => {
-      if (acc.role === 'director_municipal') {
+      if (acc.role === 'director_provincial') {
+        const key = acc.email.toLowerCase();
+        if (!map.has(key)) {
+          map.set(key, {
+            id: `prov-${key}`,
+            institutionId: 'provincial',
+            province: acc.province || 'Luanda',
+            fullName: acc.fullName,
+            email: acc.email,
+            phone: '+244 923 000 000',
+            role: 'director_provincial',
+            status: acc.status === 'inactivo' ? 'inactivo' : 'activo',
+            departmentOrClass: `Direcção Provincial da Educação de ${acc.province || 'Luanda'}`,
+            createdAt: '2026-01-01',
+            institutionName: `Província de ${acc.province || 'Luanda'}`
+          });
+        }
+      } else if (acc.role === 'director_municipal') {
         const key = acc.email.toLowerCase();
         if (!map.has(key)) {
           map.set(key, {
@@ -196,6 +217,7 @@ export const SuperUsersManager: React.FC<SuperUsersManagerProps> = ({
   const activeCount = allManagedUsers.filter((u) => u.status === 'activo').length;
   const adminCount = allManagedUsers.filter(
     (u) =>
+      u.role === 'director_provincial' ||
       u.role === 'director_municipal' ||
       u.role === 'director_geral' ||
       u.role === 'subdirector_pedagogico' ||
@@ -205,6 +227,8 @@ export const SuperUsersManager: React.FC<SuperUsersManagerProps> = ({
 
   const getRoleLabel = (role: UserRole | SchoolUser['role']) => {
     switch (role) {
+      case 'director_provincial':
+        return 'Director Provincial da Educação';
       case 'director_municipal':
         return 'Director Municipal da Educação';
       case 'director_geral':
@@ -266,7 +290,9 @@ export const SuperUsersManager: React.FC<SuperUsersManagerProps> = ({
     setEditingUser({ ...user, originalEmail: user.email });
     setFormRole(user.role);
     setFormInstId(
-      user.institutionId && user.institutionId !== 'municipal'
+      user.institutionId &&
+        user.institutionId !== 'municipal' &&
+        user.institutionId !== 'provincial'
         ? user.institutionId
         : institutions[0]?.id || ''
     );
@@ -275,7 +301,11 @@ export const SuperUsersManager: React.FC<SuperUsersManagerProps> = ({
     const matchesPreset = availableMunicipalities.some(
       (m) => m.municipality.toLowerCase() === userMun.toLowerCase()
     );
-    if (user.role === 'director_municipal') {
+    if (user.role === 'director_provincial') {
+      setFormProvince(user.province || institutions[0]?.province || 'Luanda');
+      setFormMunicipality(institutions[0]?.municipality || 'Kilamba Kiaxi');
+      setFormCustomMunicipality('');
+    } else if (user.role === 'director_municipal') {
       if (userMun && !matchesPreset) {
         setFormMunicipality('__custom__');
         setFormCustomMunicipality(userMun);
@@ -301,12 +331,19 @@ export const SuperUsersManager: React.FC<SuperUsersManagerProps> = ({
   const handleSaveUser = (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
+    const isProvDirector = formRole === 'director_provincial';
     const isMunDirector = formRole === 'director_municipal';
     const resolvedMunicipality =
       formMunicipality === '__custom__' ? formCustomMunicipality.trim() : formMunicipality.trim();
+    const resolvedProvince = formProvince.trim() || 'Luanda';
 
     if (!formFullName.trim() || !formEmail.trim()) {
       setFormError('Preencha o nome completo e o e-mail de acesso.');
+      return;
+    }
+
+    if (isProvDirector && !resolvedProvince) {
+      setFormError('Seleccione a província de jurisdição do Director Provincial da Educação.');
       return;
     }
 
@@ -315,7 +352,7 @@ export const SuperUsersManager: React.FC<SuperUsersManagerProps> = ({
       return;
     }
 
-    if (!isMunDirector && !formInstId) {
+    if (!isProvDirector && !isMunDirector && !formInstId) {
       setFormError('Seleccione a instituição escolar para este utilizador.');
       return;
     }
@@ -335,15 +372,21 @@ export const SuperUsersManager: React.FC<SuperUsersManagerProps> = ({
     if (editingUser) {
       const updatedUser: SchoolUser = {
         ...editingUser,
-        institutionId: isMunDirector ? 'municipal' : formInstId,
+        institutionId: isProvDirector
+          ? 'provincial'
+          : isMunDirector
+          ? 'municipal'
+          : formInstId,
         municipality: isMunDirector ? resolvedMunicipality : undefined,
-        province: isMunDirector ? formProvince.trim() || 'Luanda' : undefined,
+        province: isProvDirector || isMunDirector ? resolvedProvince : undefined,
         fullName: formFullName.trim(),
         email: cleanEmail,
         phone: formPhone.trim() || '+244 923 000 000',
         role: formRole,
         status: formStatus,
-        departmentOrClass: isMunDirector
+        departmentOrClass: isProvDirector
+          ? `Direcção Provincial da Educação de ${resolvedProvince}`
+          : isMunDirector
           ? `Direcção Municipal da Educação de ${resolvedMunicipality}`
           : getRoleLabel(formRole)
       };
@@ -361,15 +404,21 @@ export const SuperUsersManager: React.FC<SuperUsersManagerProps> = ({
 
     const newUser: SchoolUser = {
       id: `su-${Date.now()}`,
-      institutionId: isMunDirector ? 'municipal' : formInstId,
+      institutionId: isProvDirector
+        ? 'provincial'
+        : isMunDirector
+        ? 'municipal'
+        : formInstId,
       municipality: isMunDirector ? resolvedMunicipality : undefined,
-      province: isMunDirector ? formProvince.trim() || 'Luanda' : undefined,
+      province: isProvDirector || isMunDirector ? resolvedProvince : undefined,
       fullName: formFullName.trim(),
       email: cleanEmail,
       phone: formPhone.trim() || '+244 923 000 000',
       role: formRole,
       status: formStatus,
-      departmentOrClass: isMunDirector
+      departmentOrClass: isProvDirector
+        ? `Direcção Provincial da Educação de ${resolvedProvince}`
+        : isMunDirector
         ? `Direcção Municipal da Educação de ${resolvedMunicipality}`
         : getRoleLabel(formRole),
       createdAt: new Date().toISOString().split('T')[0]
@@ -382,7 +431,9 @@ export const SuperUsersManager: React.FC<SuperUsersManagerProps> = ({
     setFormCustomMunicipality('');
     setFormPassword('123');
     setNotice(
-      isMunDirector
+      isProvDirector
+        ? `Director Provincial ${newUser.fullName} (Província de ${resolvedProvince}) cadastrado com sucesso!`
+        : isMunDirector
         ? `Director Municipal ${newUser.fullName} (Município de ${resolvedMunicipality}) cadastrado com sucesso!`
         : `Utilizador ${newUser.fullName} cadastrado com sucesso na plataforma!`
     );
@@ -498,6 +549,7 @@ export const SuperUsersManager: React.FC<SuperUsersManagerProps> = ({
             className="bg-[#f7fbf8] text-[#064e26] text-xs rounded-xl px-3 py-2 border border-[#cde6d5] font-medium focus:border-[#067836] focus:ring-2 focus:ring-[#16a34a]/15 focus:outline-none"
           >
             <option value="todos">Todos os Perfis</option>
+            <option value="director_provincial">Director Provincial da Educação</option>
             <option value="director_municipal">Director Municipal da Educação</option>
             <option value="director_geral">Director Geral / Admin</option>
             <option value="subdirector_pedagogico">Subdirector Pedagógico</option>
@@ -552,7 +604,9 @@ export const SuperUsersManager: React.FC<SuperUsersManagerProps> = ({
                   </td>
                   <td className="py-3 px-4">
                     <div className="font-semibold text-[#064e26] flex items-center space-x-1.5">
-                      {u.role === 'director_municipal' ? (
+                      {u.role === 'director_provincial' ? (
+                        <ShieldCheck className="w-3.5 h-3.5 text-[#067836] shrink-0" />
+                      ) : u.role === 'director_municipal' ? (
                         <MapPin className="w-3.5 h-3.5 text-[#1d8cf8] shrink-0" />
                       ) : (
                         <Building2 className="w-3.5 h-3.5 text-[#067836] shrink-0" />
@@ -585,7 +639,9 @@ export const SuperUsersManager: React.FC<SuperUsersManagerProps> = ({
                       <Edit3 className="w-3.5 h-3.5 text-[#067836]" />
                       <span>Editar</span>
                     </button>
-                    {onOpenInstitutionConfig && u.role !== 'director_municipal' && (
+                    {onOpenInstitutionConfig &&
+                      u.role !== 'director_municipal' &&
+                      u.role !== 'director_provincial' && (
                       <button
                         onClick={() => onOpenInstitutionConfig(u.institutionId)}
                         className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg bg-[#f7fbf8] hover:bg-[#eaf6ee] border border-[#cde6d5] text-[#064e26] font-bold transition cursor-pointer"
@@ -678,6 +734,7 @@ export const SuperUsersManager: React.FC<SuperUsersManagerProps> = ({
                   onChange={(e) => setFormRole(e.target.value as SchoolUser['role'])}
                   className="w-full bg-[#f7fbf8] text-[#064e26] rounded-xl px-3 py-2 border border-[#cde6d5] font-semibold focus:border-[#067836] focus:ring-2 focus:ring-[#16a34a]/15 focus:outline-none"
                 >
+                  <option value="director_provincial">Director Provincial da Educação (Toda a Província)</option>
                   <option value="director_municipal">Director Municipal da Educação (Todas as Escolas do Município)</option>
                   <option value="director_geral">Director Geral / Administrador Escolar</option>
                   <option value="subdirector_pedagogico">Subdirector Pedagógico</option>
@@ -687,7 +744,36 @@ export const SuperUsersManager: React.FC<SuperUsersManagerProps> = ({
                 </select>
               </div>
 
-              {formRole === 'director_municipal' ? (
+              {formRole === 'director_provincial' ? (
+                <div className="p-3 bg-[#eaf6ee]/60 border border-[#cde6d5] rounded-xl space-y-2">
+                  <div>
+                    <label className="font-bold text-[#064e26] block mb-1">
+                      Província de Jurisdição *
+                    </label>
+                    <select
+                      value={formProvince}
+                      onChange={(e) => setFormProvince(e.target.value)}
+                      className="w-full bg-white text-[#064e26] rounded-xl px-3 py-2 border border-[#cde6d5] font-semibold focus:border-[#067836] focus:ring-2 focus:ring-[#16a34a]/15 focus:outline-none"
+                    >
+                      {getProvinceOptionsWithLegacy(formProvince).map((prov) => {
+                        const munCount = getMunicipalitiesByProvince(prov).length;
+                        const provSchools = institutions.filter(
+                          (i) => (i.province || '').trim().toLowerCase() === prov.toLowerCase()
+                        ).length;
+                        return (
+                          <option key={prov} value={prov}>
+                            {prov} ({munCount} municípios · {provSchools} escola
+                            {provSchools === 1 ? '' : 's'})
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                  <p className="text-[11px] text-[#055827] font-medium">
+                    O Director Provincial terá visão consolidada de todos os municípios e escolas da província seleccionada (matriculados, turmas M/F, subsistemas, aproveitamento e rendimento escolar).
+                  </p>
+                </div>
+              ) : formRole === 'director_municipal' ? (
                 <div className="p-3 bg-[#eaf6ee]/60 border border-[#cde6d5] rounded-xl space-y-2.5">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>

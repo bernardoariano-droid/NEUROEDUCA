@@ -194,20 +194,30 @@ export const NavigationFilterDropdown: React.FC<NavigationFilterDropdownProps> =
     !isSuperAdminMode &&
     (currentUser?.role === 'director_municipal' || activeRole === 'director_municipal');
 
+  const isProvincialDirectorMode =
+    !isStudentMode &&
+    !isProfessorMode &&
+    !isSuperAdminMode &&
+    !isMunicipalDirectorMode &&
+    (currentUser?.role === 'director_provincial' || activeRole === 'director_provincial');
+
   const isTreasurerMode =
     !isStudentMode &&
     !isProfessorMode &&
     !isSuperAdminMode &&
     !isMunicipalDirectorMode &&
+    !isProvincialDirectorMode &&
     currentUser?.role === 'funcionario_financeiro';
 
-  const isModuleOnlyMode = isSuperAdminMode || isMunicipalDirectorMode || isTreasurerMode;
+  const isModuleOnlyMode =
+    isSuperAdminMode || isMunicipalDirectorMode || isProvincialDirectorMode || isTreasurerMode;
 
   const isSchoolAdminMode =
     !isStudentMode &&
     !isProfessorMode &&
     !isSuperAdminMode &&
     !isMunicipalDirectorMode &&
+    !isProvincialDirectorMode &&
     !isTreasurerMode;
 
   useEffect(() => {
@@ -1060,6 +1070,39 @@ export const NavigationFilterDropdown: React.FC<NavigationFilterDropdownProps> =
       ];
     }
 
+    if (isProvincialDirectorMode) {
+      return [
+        {
+          id: 'tudo',
+          label: 'Todas as Vistas Provinciais',
+          shortLabel: 'Todas',
+          description: `Província de ${currentUser?.province || 'Educação'}`,
+          icon: <Filter className="w-3.5 h-3.5" />
+        },
+        {
+          id: 'prov_consolidado',
+          label: 'Consolidado, Municípios & Rendimento',
+          shortLabel: 'Consolidado',
+          description: 'Visão provincial por município, escola e rendimento',
+          icon: <BarChart3 className="w-3.5 h-3.5" />
+        },
+        {
+          id: 'prov_escolas',
+          label: 'Escolas da Província',
+          shortLabel: 'Escolas',
+          description: 'Unidades escolares por município na província',
+          icon: <Building2 className="w-3.5 h-3.5" />
+        },
+        {
+          id: 'prov_matriculados',
+          label: 'Matriculados (Município, Classe, Turma)',
+          shortLabel: 'Matriculados',
+          description: 'Estatística M/F por município, classe e turma',
+          icon: <Users className="w-3.5 h-3.5" />
+        }
+      ];
+    }
+
     if (isSchoolAdminMode) {
       return [
         {
@@ -1224,7 +1267,16 @@ export const NavigationFilterDropdown: React.FC<NavigationFilterDropdownProps> =
         icon: <FileText className="w-3.5 h-3.5" />
       }
     ];
-  }, [isSuperAdminMode, isMunicipalDirectorMode, isSchoolAdminMode, isProfessorMode, isTreasurerMode, currentUser?.municipality]);
+  }, [
+    isSuperAdminMode,
+    isMunicipalDirectorMode,
+    isProvincialDirectorMode,
+    isSchoolAdminMode,
+    isProfessorMode,
+    isTreasurerMode,
+    currentUser?.municipality,
+    currentUser?.province
+  ]);
 
   // 2. Opções completas para pesquisa livre e módulos
   const allOptions: FilterOption[] = useMemo(() => {
@@ -1483,6 +1535,99 @@ export const NavigationFilterDropdown: React.FC<NavigationFilterDropdownProps> =
           keywords: `${inst.name} ${inst.acronym} ${inst.code} ${inst.directorName}`,
           payload: {
             tab: 'municipal_schools',
+            institutionId: inst.id
+          }
+        });
+      });
+
+      return list;
+    }
+
+    if (isProvincialDirectorMode) {
+      const provName = currentUser?.province || 'Província';
+      const normProv = (v?: string) => (v || '').trim().toLowerCase();
+      const targetProv = normProv(currentUser?.province);
+      const provInsts = institutions.filter(
+        (inst) => !targetProv || normProv(inst.province) === targetProv
+      );
+
+      list.push(
+        {
+          id: 'prov-dash',
+          functionalityId: 'prov_consolidado',
+          sectionLabel: 'Supervisão Provincial',
+          title: `Consolidado da Província (${provName})`,
+          subtitle: 'Resumo por município, escolas, subsistemas, género M/F e rendimento',
+          badge: 'Consolidado',
+          badgeTone: 'emerald',
+          icon: <BarChart3 className="w-4 h-4 text-emerald-600" />,
+          keywords: 'consolidado provincia municipios visao geral estatistica rendimento',
+          payload: { tab: 'provincial_dashboard' }
+        },
+        {
+          id: 'prov-schools',
+          functionalityId: 'prov_escolas',
+          sectionLabel: 'Supervisão Provincial',
+          title: `Escolas da Província (${provInsts.length})`,
+          subtitle: 'Visualizar todas as escolas agrupadas por município e directores',
+          badge: 'Escolas',
+          badgeTone: 'blue',
+          icon: <Building2 className="w-4 h-4 text-sky-600" />,
+          keywords: 'escolas instituicoes unidades provincia municipios directores',
+          payload: { tab: 'provincial_schools' }
+        },
+        {
+          id: 'prov-enroll',
+          functionalityId: 'prov_matriculados',
+          sectionLabel: 'Estatísticas de Alunos & Matrículas',
+          title: 'Estatísticas de Alunos (Município, Classe, Turma M/F)',
+          subtitle: 'Matriculados por município, classe, subsistema, turmas M/F e faixa etária',
+          badge: 'Alunos',
+          badgeTone: 'blue',
+          icon: <Users className="w-4 h-4 text-sky-600" />,
+          keywords: 'matriculados alunos municipio classe subsistema turma m f faixa etaria aprovados reprovados transferidos abandono',
+          payload: { tab: 'provincial_enrollment' }
+        },
+        {
+          id: 'prov-perf',
+          functionalityId: 'prov_consolidado',
+          sectionLabel: 'Aproveitamento & Rendimento Escolar',
+          title: 'Aproveitamento & Rendimento por Município, Escola e Turma',
+          subtitle: 'Indicadores trimestrais/anuais MED, médias e consulta de pautas gerais',
+          badge: 'Rendimento',
+          badgeTone: 'amber',
+          icon: <Award className="w-4 h-4 text-amber-600" />,
+          keywords: 'aproveitamento rendimento media pauta aprovados recurso reprovados desistentes transferidos municipios escolas',
+          payload: { tab: 'provincial_performance' }
+        },
+        {
+          id: 'prov-comm',
+          functionalityId: 'prov_consolidado',
+          sectionLabel: 'Comunicação Oficial',
+          title: 'Comunicados da Direcção Provincial',
+          subtitle: 'Enviar circulares provinciais às escolas e municípios',
+          badge: 'Comunicados',
+          badgeTone: 'emerald',
+          icon: <Megaphone className="w-4 h-4 text-emerald-600" />,
+          keywords: 'comunicados circulares avisos escolas direccao provincial',
+          payload: { tab: 'provincial_communications' }
+        }
+      );
+
+      provInsts.forEach((inst) => {
+        const instStuds = students.filter((s) => s.institutionId === inst.id).length;
+        list.push({
+          id: `prov-inst-${inst.id}`,
+          functionalityId: 'prov_escolas',
+          sectionLabel: `Escolas de ${provName}`,
+          title: inst.name,
+          subtitle: `${inst.municipality} · ${instStuds} aluno(s) matriculado(s) · Dir.: ${inst.directorName}`,
+          badge: inst.acronym,
+          badgeTone: 'emerald',
+          icon: <Building2 className="w-4 h-4 text-emerald-600" />,
+          keywords: `${inst.name} ${inst.acronym} ${inst.code} ${inst.municipality} ${inst.directorName}`,
+          payload: {
+            tab: 'provincial_schools',
             institutionId: inst.id
           }
         });
@@ -2050,6 +2195,7 @@ export const NavigationFilterDropdown: React.FC<NavigationFilterDropdownProps> =
   }, [
     isSuperAdminMode,
     isMunicipalDirectorMode,
+    isProvincialDirectorMode,
     isTreasurerMode,
     isSchoolAdminMode,
     isProfessorMode,
@@ -2057,6 +2203,7 @@ export const NavigationFilterDropdown: React.FC<NavigationFilterDropdownProps> =
     schoolUsers,
     students,
     currentUser?.municipality,
+    currentUser?.province,
     currentInstitution,
     instStudents,
     instClasses,
@@ -2155,6 +2302,8 @@ export const NavigationFilterDropdown: React.FC<NavigationFilterDropdownProps> =
 
   const placeholderText = isSuperAdminMode
     ? 'Pesquisar escolas, utilizadores, planos SaaS...'
+    : isProvincialDirectorMode
+    ? `Pesquisar municípios e escolas de ${currentUser?.province || 'Educação'}, estatísticas e rendimento...`
     : isMunicipalDirectorMode
     ? `Pesquisar escolas de ${currentUser?.municipality || 'Educação'}, estatísticas M/F e aproveitamento...`
     : isTreasurerMode
@@ -2817,6 +2966,8 @@ export const NavigationFilterDropdown: React.FC<NavigationFilterDropdownProps> =
             <span>
               {isSuperAdminMode
                 ? 'Super Admin · Navegação por Funcionalidades SaaS'
+                : isProvincialDirectorMode
+                ? `Direcção Provincial de ${currentUser?.province || 'Educação'} · Municípios, Escolas e Estatísticas`
                 : isMunicipalDirectorMode
                 ? `Direcção Municipal de ${currentUser?.municipality || 'Educação'} · Escolas e Estatísticas`
                 : isTreasurerMode

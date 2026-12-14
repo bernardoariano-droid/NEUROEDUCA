@@ -63,6 +63,13 @@ export function isMunicipalDirectorRoleActive(
   return user?.role === 'director_municipal' || activeRole === 'director_municipal';
 }
 
+export function isProvincialDirectorRoleActive(
+  user?: UserProfile | null,
+  activeRole?: UserRole
+): boolean {
+  return user?.role === 'director_provincial' || activeRole === 'director_provincial';
+}
+
 export function isTreasurerRoleActive(user?: UserProfile | null): boolean {
   return user?.role === 'funcionario_financeiro';
 }
@@ -74,6 +81,7 @@ export function isSchoolAdminSenderAllowed(
   if (!user) return false;
   if (
     user.role === 'super_admin' ||
+    user.role === 'director_provincial' ||
     user.role === 'director_municipal' ||
     user.role === 'professor' ||
     user.role === 'director_turma' ||
@@ -99,6 +107,7 @@ export function isSchoolAdminOrTreasurerRole(
   if (!user) return false;
   return (
     user.role !== 'super_admin' &&
+    user.role !== 'director_provincial' &&
     user.role !== 'director_municipal' &&
     user.role !== 'professor' &&
     user.role !== 'director_turma' &&
@@ -147,8 +156,43 @@ export function filterAnnouncementsForUser(
     );
   }
 
+  if (effectiveRole === 'director_provincial') {
+    const targetProv = normalizeMunicipalityText(currentUser.province);
+    const provInstitutions = institutions.filter(
+      (i) => !targetProv || normalizeMunicipalityText(i.province) === targetProv
+    );
+    const provInstIds = new Set(provInstitutions.map((i) => i.id));
+    const provMunicipalities = new Set(
+      provInstitutions.map((i) => normalizeMunicipalityText(i.municipality)).filter(Boolean)
+    );
+
+    return announcements.filter((a) => {
+      if (a.archived) return false;
+      if (a.channel === 'provincial_to_schools') {
+        if (!targetProv) return true;
+        if (normalizeMunicipalityText(a.province) === targetProv) return true;
+        return (a.targetInstitutionIds || []).some((id) => provInstIds.has(id));
+      }
+      if (a.channel === 'municipal_to_schools') {
+        if ((a.targetInstitutionIds || []).some((id) => provInstIds.has(id))) return true;
+        if (a.municipality && provMunicipalities.has(normalizeMunicipalityText(a.municipality))) {
+          return true;
+        }
+        return false;
+      }
+      if (a.channel === 'super_to_schools') {
+        return (
+          a.targetScope === 'all_schools' ||
+          (a.targetInstitutionIds || []).some((id) => provInstIds.has(id))
+        );
+      }
+      return false;
+    });
+  }
+
   if (effectiveRole === 'director_municipal') {
     const targetMun = normalizeMunicipalityText(currentUser.municipality);
+    const targetProv = normalizeMunicipalityText(currentUser.province);
     const munInstIds = new Set(
       institutions
         .filter((i) => !targetMun || normalizeMunicipalityText(i.municipality) === targetMun)
@@ -161,6 +205,14 @@ export function filterAnnouncementsForUser(
         if (!targetMun) return true;
         if (normalizeMunicipalityText(a.municipality) === targetMun) return true;
         return (a.targetInstitutionIds || []).some((id) => munInstIds.has(id));
+      }
+      if (a.channel === 'provincial_to_schools') {
+        if ((a.targetInstitutionIds || []).some((id) => munInstIds.has(id))) return true;
+        if (a.targetScope === 'all_schools') {
+          const annProv = normalizeMunicipalityText(a.province);
+          return !annProv || !targetProv || annProv === targetProv;
+        }
+        return false;
       }
       if (a.channel === 'super_to_schools') {
         return (
@@ -267,6 +319,7 @@ export function filterAnnouncementsForUser(
   // Administrador Escolar (Director Geral, Admin Institucional, Subdirector Pedagógico, Secretário Geral, Coordenador)
   if (isSchoolAdminSenderAllowed(currentUser, activeRole) || isSchoolAdminOrTreasurerRole(currentUser)) {
     const instMunicipality = normalizeMunicipalityText(currentInstitution.municipality);
+    const instProvince = normalizeMunicipalityText(currentInstitution.province);
     return announcements.filter((a) => {
       if (a.archived) return false;
       if (a.channel === 'super_to_schools') {
@@ -274,6 +327,14 @@ export function filterAnnouncementsForUser(
           a.targetScope === 'all_schools' ||
           (a.targetInstitutionIds || []).includes(instId)
         );
+      }
+      if (a.channel === 'provincial_to_schools') {
+        if ((a.targetInstitutionIds || []).includes(instId)) return true;
+        if (a.targetScope === 'all_schools') {
+          const annProv = normalizeMunicipalityText(a.province);
+          return !annProv || !instProvince || annProv === instProvince;
+        }
+        return false;
       }
       if (a.channel === 'municipal_to_schools') {
         if ((a.targetInstitutionIds || []).includes(instId)) return true;

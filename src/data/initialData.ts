@@ -1590,6 +1590,18 @@ export const INITIAL_SCHOOL_USERS: SchoolUser[] = [
     status: 'activo',
     departmentOrClass: 'Direcção Municipal da Educação de Kilamba Kiaxi',
     createdAt: '2025-01-10'
+  },
+  {
+    id: 'usr-provincial-luanda',
+    institutionId: 'provincial',
+    fullName: 'Dr.ª Esperança Nogueira Domingos',
+    email: 'director.provincial@neuroeduca.ao',
+    phone: '+244 923 900 100',
+    role: 'director_provincial',
+    province: 'Luanda',
+    status: 'activo',
+    departmentOrClass: 'Direcção Provincial da Educação de Luanda',
+    createdAt: '2025-01-10'
   }
 ];
 

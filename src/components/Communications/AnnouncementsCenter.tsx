@@ -42,6 +42,7 @@ import {
   ANNOUNCEMENT_TARGET_GROUP_LABELS,
   isAnnouncementReadByUser,
   isMunicipalDirectorRoleActive,
+  isProvincialDirectorRoleActive,
   isSchoolAdminSenderAllowed,
   isSuperAdminRoleActive,
   isTreasurerRoleActive
@@ -111,10 +112,11 @@ export const AnnouncementsCenter: React.FC<AnnouncementsCenterProps> = ({
   onDeleteAnnouncement
 }) => {
   const isSuperAdmin = isSuperAdminRoleActive(currentUser, activeRole);
+  const isProvincialDirector = isProvincialDirectorRoleActive(currentUser, activeRole);
   const isMunicipalDirector = isMunicipalDirectorRoleActive(currentUser, activeRole);
   const canSendSchool = isSchoolAdminSenderAllowed(currentUser, activeRole);
   const isTreasurer = isTreasurerRoleActive(currentUser);
-  const canSend = isSuperAdmin || isMunicipalDirector || canSendSchool;
+  const canSend = isSuperAdmin || isProvincialDirector || isMunicipalDirector || canSendSchool;
 
   const normalizeMun = (v?: string) =>
     (v || '')
@@ -124,11 +126,24 @@ export const AnnouncementsCenter: React.FC<AnnouncementsCenterProps> = ({
       .toLowerCase();
 
   const targetScopeInstitutions = useMemo(() => {
-    if (!isMunicipalDirector) return institutions;
-    const targetMun = normalizeMun(currentUser.municipality);
-    if (!targetMun) return institutions;
-    return institutions.filter((i) => normalizeMun(i.municipality) === targetMun);
-  }, [institutions, isMunicipalDirector, currentUser.municipality]);
+    if (isProvincialDirector) {
+      const targetProv = normalizeMun(currentUser.province);
+      if (!targetProv) return institutions;
+      return institutions.filter((i) => normalizeMun(i.province) === targetProv);
+    }
+    if (isMunicipalDirector) {
+      const targetMun = normalizeMun(currentUser.municipality);
+      if (!targetMun) return institutions;
+      return institutions.filter((i) => normalizeMun(i.municipality) === targetMun);
+    }
+    return institutions;
+  }, [
+    institutions,
+    isProvincialDirector,
+    isMunicipalDirector,
+    currentUser.province,
+    currentUser.municipality
+  ]);
 
   const [viewFilter, setViewFilter] = useState<'todos' | 'recebidos' | 'enviados' | 'nao_lidos'>(
     'todos'
@@ -213,15 +228,21 @@ export const AnnouncementsCenter: React.FC<AnnouncementsCenterProps> = ({
       const isRead = isAnnouncementReadByUser(item, currentUser);
       const isSentByMeOrMySchool = isSuperAdmin
         ? item.channel === 'super_to_schools'
+        : isProvincialDirector
+        ? item.channel === 'provincial_to_schools'
         : isMunicipalDirector
         ? item.channel === 'municipal_to_schools'
         : canSendSchool && item.channel === 'school_to_members';
       const isReceived = isSuperAdmin
         ? false
-        : isMunicipalDirector
-        ? item.channel === 'super_to_schools'
-        : canSendSchool
+        : isProvincialDirector
         ? item.channel === 'super_to_schools' || item.channel === 'municipal_to_schools'
+        : isMunicipalDirector
+        ? item.channel === 'super_to_schools' || item.channel === 'provincial_to_schools'
+        : canSendSchool
+        ? item.channel === 'super_to_schools' ||
+          item.channel === 'provincial_to_schools' ||
+          item.channel === 'municipal_to_schools'
         : true;
 
       if (viewFilter === 'recebidos' && !isReceived) return false;
@@ -240,6 +261,7 @@ export const AnnouncementsCenter: React.FC<AnnouncementsCenterProps> = ({
     sortedAnnouncements,
     currentUser,
     isSuperAdmin,
+    isProvincialDirector,
     isMunicipalDirector,
     canSendSchool,
     viewFilter,
@@ -380,6 +402,25 @@ export const AnnouncementsCenter: React.FC<AnnouncementsCenterProps> = ({
       return;
     }
 
+    if (isProvincialDirector) {
+      if (targetScope === 'selected_schools' && selectedInstitutionIds.length === 0) {
+        setFormError('Seleccione pelo menos uma escola da província destinatária.');
+        return;
+      }
+      onSendAnnouncement({
+        channel: 'provincial_to_schools',
+        title: title.trim(),
+        content: content.trim(),
+        category,
+        priority,
+        targetScope,
+        targetInstitutionIds:
+          targetScope === 'selected_schools' ? selectedInstitutionIds : undefined
+      });
+      setIsComposeOpen(false);
+      return;
+    }
+
     if (isMunicipalDirector) {
       if (targetScope === 'selected_schools' && selectedInstitutionIds.length === 0) {
         setFormError('Seleccione pelo menos uma escola do município destinatária.');
@@ -433,6 +474,17 @@ export const AnnouncementsCenter: React.FC<AnnouncementsCenterProps> = ({
         ? `Escolas: ${names.join(', ')}`
         : 'Escolas Seleccionadas';
     }
+    if (item.channel === 'provincial_to_schools') {
+      if (item.targetScope === 'all_schools') {
+        return `Todas as Escolas da Província${item.province ? ` (${item.province})` : ''}`;
+      }
+      const names = (item.targetInstitutionIds || [])
+        .map((id) => institutions.find((i) => i.id === id)?.acronym || institutions.find((i) => i.id === id)?.name)
+        .filter(Boolean);
+      return names.length > 0
+        ? `Escolas da Província: ${names.join(', ')}`
+        : 'Escolas da Província Seleccionadas';
+    }
     if (item.channel === 'municipal_to_schools') {
       if (item.targetScope === 'all_schools') {
         return `Todas as Escolas do Município${item.municipality ? ` (${item.municipality})` : ''}`;
@@ -469,6 +521,15 @@ export const AnnouncementsCenter: React.FC<AnnouncementsCenterProps> = ({
   const canDeleteItem = (item: Announcement) => {
     if (!onDeleteAnnouncement) return false;
     if (isSuperAdmin && item.channel === 'super_to_schools') return true;
+    if (
+      isProvincialDirector &&
+      item.channel === 'provincial_to_schools' &&
+      (!currentUser.province ||
+        !item.province ||
+        normalizeMun(item.province) === normalizeMun(currentUser.province))
+    ) {
+      return true;
+    }
     if (
       isMunicipalDirector &&
       item.channel === 'municipal_to_schools' &&
@@ -770,6 +831,12 @@ export const AnnouncementsCenter: React.FC<AnnouncementsCenterProps> = ({
                     <span className="text-[#067836]">
                       {activeAnnouncement.channel === 'super_to_schools'
                         ? 'Super Administração → Escolas'
+                        : activeAnnouncement.channel === 'provincial_to_schools'
+                        ? `Direcção Provincial${
+                            activeAnnouncement.province
+                              ? ` (${activeAnnouncement.province})`
+                              : ''
+                          } → Municípios & Escolas`
                         : activeAnnouncement.channel === 'municipal_to_schools'
                         ? `Direcção Municipal${
                             activeAnnouncement.municipality
@@ -884,6 +951,8 @@ export const AnnouncementsCenter: React.FC<AnnouncementsCenterProps> = ({
                   <h2 className="font-display text-base font-extrabold">
                     {isSuperAdmin
                       ? 'Novo Comunicado para Administradores Escolares'
+                      : isProvincialDirector
+                      ? `Novo Comunicado Provincial (${currentUser.province || 'Educação'})`
                       : isMunicipalDirector
                       ? `Novo Comunicado Municipal (${currentUser.municipality || 'Educação'})`
                       : 'Novo Comunicado Institucional'}
@@ -891,6 +960,8 @@ export const AnnouncementsCenter: React.FC<AnnouncementsCenterProps> = ({
                   <p className="text-[11px] text-emerald-100">
                     {isSuperAdmin
                       ? 'Canal oficial Super Administrador → Direcções Escolares'
+                      : isProvincialDirector
+                      ? `Canal oficial Direcção Provincial de ${currentUser.province || 'Educação'} → Municípios & Escolas da Província`
                       : isMunicipalDirector
                       ? `Canal oficial Direcção Municipal de ${currentUser.municipality || 'Educação'} → Escolas do Município`
                       : `${currentInstitution?.name || 'Escola'} → Utilizadores, Professores, Financeiro, Alunos & Encarregados`}
@@ -916,11 +987,13 @@ export const AnnouncementsCenter: React.FC<AnnouncementsCenterProps> = ({
                 </div>
               )}
 
-              {/* Destinatários: Super Admin / Director Municipal vs Admin Escolar */}
-              {isSuperAdmin || isMunicipalDirector ? (
+              {/* Destinatários: Super Admin / Director Provincial / Director Municipal vs Admin Escolar */}
+              {isSuperAdmin || isProvincialDirector || isMunicipalDirector ? (
                 <div className="space-y-3 bg-[#f8fbf9] border border-[#dce7df] rounded-xl p-4">
                   <label className="text-xs font-bold text-slate-800 block">
-                    {isMunicipalDirector
+                    {isProvincialDirector
+                      ? `Escolas Destinatárias da Província (${currentUser.province || 'Província'})`
+                      : isMunicipalDirector
                       ? `Escolas Destinatárias do Município (${currentUser.municipality || 'Município'})`
                       : 'Destinatários (Administradores Escolares)'}
                   </label>
@@ -936,7 +1009,9 @@ export const AnnouncementsCenter: React.FC<AnnouncementsCenterProps> = ({
                     >
                       <Building2 className="w-4 h-4" />
                       <span>
-                        {isMunicipalDirector
+                        {isProvincialDirector
+                          ? `Todas as Escolas da Província (${targetScopeInstitutions.length})`
+                          : isMunicipalDirector
                           ? `Todas as Escolas do Município (${targetScopeInstitutions.length})`
                           : `Todas as Escolas (${targetScopeInstitutions.length})`}
                       </span>

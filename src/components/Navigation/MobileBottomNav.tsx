@@ -46,6 +46,8 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     currentUser?.role === 'super_admin' || activeRole === 'super_admin';
   const isMunicipalDirector =
     currentUser?.role === 'director_municipal' || activeRole === 'director_municipal';
+  const isProvincialDirector =
+    currentUser?.role === 'director_provincial' || activeRole === 'director_provincial';
   const isProfessor =
     currentUser?.role === 'professor' ||
     currentUser?.role === 'director_turma' ||
@@ -137,6 +139,40 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
             <button
               onClick={() => onSelectTab('municipal_communications')}
               className={tabClass(currentTab === 'municipal_communications')}
+            >
+              <Megaphone className="w-5 h-5 mb-0.5" />
+              <span className="text-[10px] leading-tight">Comunic.</span>
+            </button>
+          </>
+        ) : isProvincialDirector ? (
+          <>
+            <button
+              onClick={() => onSelectTab('provincial_dashboard')}
+              className={tabClass(currentTab === 'provincial_dashboard')}
+            >
+              <LayoutDashboard className="w-5 h-5 mb-0.5" />
+              <span className="text-[10px] leading-tight">Painel</span>
+            </button>
+
+            <button
+              onClick={() => onSelectTab('provincial_enrollment')}
+              className={tabClass(currentTab === 'provincial_enrollment')}
+            >
+              <Users className="w-5 h-5 mb-0.5" />
+              <span className="text-[10px] leading-tight">Alunos</span>
+            </button>
+
+            <button
+              onClick={() => onSelectTab('provincial_performance')}
+              className={tabClass(currentTab === 'provincial_performance')}
+            >
+              <BarChart3 className="w-5 h-5 mb-0.5" />
+              <span className="text-[10px] leading-tight">Aproveit.</span>
+            </button>
+
+            <button
+              onClick={() => onSelectTab('provincial_communications')}
+              className={tabClass(currentTab === 'provincial_communications')}
             >
               <Megaphone className="w-5 h-5 mb-0.5" />
               <span className="text-[10px] leading-tight">Comunic.</span>

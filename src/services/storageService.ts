@@ -55,6 +55,15 @@ export const DEFAULT_ACCOUNTS: StoredCredential[] = [
     status: 'activo'
   },
   {
+    email: 'director.provincial@neuroeduca.ao',
+    password: '123',
+    fullName: 'Dr.ª Esperança Nogueira Domingos (Directora Provincial)',
+    role: 'director_provincial',
+    institutionName: 'Direcção Provincial da Educação de Luanda',
+    province: 'Luanda',
+    status: 'activo'
+  },
+  {
     email: 'director.municipal@neuroeduca.ao',
     password: '123',
     fullName: 'Dr. Agostinho Bento Kiala (Director Municipal)',

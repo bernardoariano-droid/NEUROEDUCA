@@ -130,19 +130,60 @@ export function resolveInstitutionAcademicYears(
   classes: ClassRoom[] = [],
   students: Student[] = [],
   grades: GradeRecord[] = [],
-  invoices: Invoice[] = []
+  invoices: Invoice[] = [],
+  allInstitutions: Institution[] = []
 ): AcademicYearEntry[] {
   const map = new Map<string, AcademicYearEntry>();
-  const activeYear = resolveActiveAcademicYear(institution, classes, students);
 
-  // 1. Anos explicitamente configurados na instituição
-  (institution?.academicYears || []).forEach((entry) => {
-    const key = normalizeAcademicYear(entry.year);
-    map.set(key, {
-      ...entry,
-      year: key
+  let activeYear = resolveActiveAcademicYear(institution, classes, students);
+  if (!institution?.id && allInstitutions.length > 0) {
+    const activeCandidates = new Set<string>();
+    allInstitutions.forEach((inst) => {
+      if (inst.activeAcademicYear?.trim()) {
+        activeCandidates.add(normalizeAcademicYear(inst.activeAcademicYear));
+      }
+      (inst.academicYears || [])
+        .filter((e) => e.status === 'activo' && e.year?.trim())
+        .forEach((e) => activeCandidates.add(normalizeAcademicYear(e.year)));
     });
-  });
+    if (activeCandidates.size > 0) {
+      const sortedActives = Array.from(activeCandidates).sort(compareAcademicYearsAsc);
+      activeYear = sortedActives[sortedActives.length - 1];
+    }
+  }
+
+  // 1. Anos explicitamente configurados na instituição (ou na rede de instituições)
+  if (institution?.id) {
+    (institution.academicYears || []).forEach((entry) => {
+      const key = normalizeAcademicYear(entry.year);
+      map.set(key, {
+        ...entry,
+        year: key
+      });
+    });
+  } else {
+    allInstitutions.forEach((inst) => {
+      (inst.academicYears || []).forEach((entry) => {
+        if (!entry.year?.trim()) return;
+        const key = normalizeAcademicYear(entry.year);
+        const existing = map.get(key);
+        if (!existing) {
+          map.set(key, { ...entry, year: key });
+        } else if (entry.status === 'activo' && existing.status !== 'activo') {
+          map.set(key, { ...existing, ...entry, year: key, status: 'activo' });
+        }
+      });
+      if (inst.activeAcademicYear?.trim()) {
+        const key = normalizeAcademicYear(inst.activeAcademicYear);
+        const existing = map.get(key);
+        if (!existing) {
+          map.set(key, { year: key, status: 'activo' });
+        } else if (existing.status !== 'activo') {
+          map.set(key, { ...existing, status: 'activo' });
+        }
+      }
+    });
+  }
 
   const ensureYear = (raw?: string | null) => {
     if (!raw || !raw.trim()) return;
@@ -175,11 +216,17 @@ export function resolveInstitutionAcademicYears(
       if (inv.institutionId === institution.id && inv.academicYear) ensureYear(inv.academicYear);
     });
   } else {
-    // Super Admin / Director Municipal: agrega anos de todas as instituições
+    // Super Admin / Director Municipal / Director Provincial: agrega anos de toda a rede
     classes.forEach((c) => ensureYear(c.academicYear));
     students.forEach((s) => {
       ensureYear(s.academicYear);
       (s.academicHistory || []).forEach((h) => ensureYear(h.academicYear));
+    });
+    grades.forEach((g) => {
+      if (g.academicYear) ensureYear(g.academicYear);
+    });
+    invoices.forEach((inv) => {
+      if (inv.academicYear) ensureYear(inv.academicYear);
     });
   }
 

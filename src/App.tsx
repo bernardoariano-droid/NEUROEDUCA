@@ -58,7 +58,9 @@ import { PWAInstallModal } from './components/common/PWAInstallModal';
 import { LocalhostMemoryModal } from './components/common/LocalhostMemoryModal';
 import {
   MunicipalDirectorDashboard,
-  MunicipalSection
+  MunicipalSection,
+  ProvincialDirectorDashboard,
+  ProvincialSection
 } from './components/Municipal/MunicipalDirectorDashboard';
 import {
   createDemoSeedBundle,
@@ -105,6 +107,7 @@ import {
 import {
   INITIAL_SUBSCRIPTION_PLANS
 } from './data/initialData';
+import { findProvinceByMunicipality } from './data/angolaDivisaoAdministrativa';
 
 import {
   AcademicYearEntry,
@@ -137,6 +140,7 @@ import {
 
 function getDefaultTabForRole(role?: UserRole): string {
   if (role === 'super_admin') return 'super_institutions';
+  if (role === 'director_provincial') return 'provincial_dashboard';
   if (role === 'director_municipal') return 'municipal_dashboard';
   if (role === 'aluno' || role === 'encarregado_educacao') return 'student_portal';
   if (role === 'professor' || role === 'director_turma') return 'classes';
@@ -222,6 +226,8 @@ export default function App() {
 
   const isMunicipalDirectorRole = currentUser?.role === 'director_municipal';
 
+  const isProvincialDirectorRole = currentUser?.role === 'director_provincial';
+
   // Apenas o Tesoureiro autenticado tem autoridade exclusiva de registo financeiro e envio de notificações financeiras
   const isTreasurerUser = currentUser?.role === 'funcionario_financeiro';
 
@@ -231,8 +237,41 @@ export default function App() {
       !isProfessorRole &&
       !isSuperAdminRole &&
       !isMunicipalDirectorRole &&
+      !isProvincialDirectorRole &&
       !isTreasurerUser
   );
+
+  const directorScopedInstitutions = useMemo(() => {
+    if (!currentUser) return [];
+    const normGeo = (val?: string) =>
+      (val || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim()
+        .toLowerCase();
+    if (isProvincialDirectorRole) {
+      const targetProv = normGeo(currentUser.province);
+      if (!targetProv || targetProv === 'provincia') return institutions;
+      return institutions.filter((inst) => {
+        const instProv = normGeo(inst.province);
+        if (instProv === targetProv) return true;
+        if (instProv === 'cuando cubango' && (targetProv === 'cubango' || targetProv === 'cuando')) {
+          const inferred = findProvinceByMunicipality(inst.municipality);
+          if (inferred) return normGeo(inferred) === targetProv;
+        }
+        if (targetProv === 'cuando cubango' && (instProv === 'cubango' || instProv === 'cuando')) {
+          return true;
+        }
+        return false;
+      });
+    }
+    if (isMunicipalDirectorRole) {
+      const targetMun = normGeo(currentUser.municipality);
+      if (!targetMun || targetMun === 'municipio') return institutions;
+      return institutions.filter((inst) => normGeo(inst.municipality) === targetMun);
+    }
+    return [];
+  }, [currentUser, institutions, isProvincialDirectorRole, isMunicipalDirectorRole]);
 
   // Gestão Multi-Ano Lectivo (Anos configurados, ano activo e projecção histórica sem perda de dados)
   const activeInstitutionYear = useMemo(
@@ -240,24 +279,64 @@ export default function App() {
     [currentInstitution, classes, students]
   );
 
-  const availableAcademicYears = useMemo(
-    () =>
-      resolveInstitutionAcademicYears(
+  const availableAcademicYears = useMemo(() => {
+    if (currentInstitution) {
+      return resolveInstitutionAcademicYears(
         currentInstitution,
         classes,
         students,
         grades,
         invoices
-      ),
-    [currentInstitution, classes, students, grades, invoices]
-  );
+      );
+    }
+    if (isProvincialDirectorRole || isMunicipalDirectorRole) {
+      const scopedIds = new Set(directorScopedInstitutions.map((i) => i.id));
+      return resolveInstitutionAcademicYears(
+        null,
+        classes.filter((c) => scopedIds.has(c.institutionId)),
+        students.filter((s) => scopedIds.has(s.institutionId)),
+        grades.filter((g) => scopedIds.has(g.institutionId)),
+        invoices.filter((inv) => scopedIds.has(inv.institutionId)),
+        directorScopedInstitutions
+      );
+    }
+    return resolveInstitutionAcademicYears(
+      null,
+      classes,
+      students,
+      grades,
+      invoices,
+      institutions
+    );
+  }, [
+    currentInstitution,
+    isProvincialDirectorRole,
+    isMunicipalDirectorRole,
+    directorScopedInstitutions,
+    institutions,
+    classes,
+    students,
+    grades,
+    invoices
+  ]);
 
-  // Ao trocar de escola ou restaurar sessão, posiciona no ano lectivo activo da instituição
+  // Ao trocar de escola ou restaurar sessão, posiciona no ano lectivo activo (ou "todos" para Direcção Provincial/Municipal)
   useEffect(() => {
-    if (!currentInstitution) return;
-    setAcademicYear(resolveActiveAcademicYear(currentInstitution, classes, students));
+    if (currentInstitution) {
+      setAcademicYear(resolveActiveAcademicYear(currentInstitution, classes, students));
+      return;
+    }
+    if (isProvincialDirectorRole || isMunicipalDirectorRole) {
+      setAcademicYear('todos');
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentInstitution?.id, currentInstitution?.activeAcademicYear]);
+  }, [
+    currentInstitution?.id,
+    currentInstitution?.activeAcademicYear,
+    isProvincialDirectorRole,
+    isMunicipalDirectorRole,
+    currentUser?.id
+  ]);
 
   const selectedYearEntry = useMemo(
     () =>
@@ -554,6 +633,28 @@ export default function App() {
       return;
     }
 
+    if (isProvincialDirectorRole) {
+      if (currentInstitution !== null) {
+        setCurrentInstitution(null);
+      }
+      const allowedProvincialTabs = [
+        'provincial_dashboard',
+        'provincial_schools',
+        'provincial_enrollment',
+        'provincial_performance',
+        'provincial_communications'
+      ];
+      if (!allowedProvincialTabs.includes(currentTab)) {
+        setCurrentTab('provincial_dashboard');
+        setAccessDeniedNotice(
+          'Restrição de Segurança: O Director Provincial da Educação opera exclusivamente no painel consolidado da sua província.'
+        );
+        const timer = setTimeout(() => setAccessDeniedNotice(null), 6000);
+        return () => clearTimeout(timer);
+      }
+      return;
+    }
+
     if (isTreasurerUser) {
       const allowedTreasurerTabs = ['financial', 'documents', 'communications'];
       if (!allowedTreasurerTabs.includes(currentTab)) {
@@ -607,6 +708,7 @@ export default function App() {
     isProfessorRole,
     isSuperAdminRole,
     isMunicipalDirectorRole,
+    isProvincialDirectorRole,
     isTreasurerUser,
     isSchoolAdminRole,
     currentInstitution,
@@ -698,7 +800,11 @@ export default function App() {
       setInstitutions(data.institutions);
       const targetRole = options?.role ?? currentUser?.role;
       const targetInstId = options?.preferredInstitutionId ?? currentInstitution?.id ?? currentUser?.institutionId;
-      if (targetRole === 'super_admin' || targetRole === 'director_municipal') {
+      if (
+        targetRole === 'super_admin' ||
+        targetRole === 'director_municipal' ||
+        targetRole === 'director_provincial'
+      ) {
         setCurrentInstitution(null);
       } else if (data.institutions.length > 0) {
         const resolved =
@@ -1954,6 +2060,8 @@ export default function App() {
       .filter(
         (acc) =>
           acc.role !== 'super_admin' &&
+          acc.role !== 'director_municipal' &&
+          acc.role !== 'director_provincial' &&
           (acc.institutionId === institutionId || removedEmails.has(acc.email.toLowerCase()))
       )
       .map((acc) => acc.email.toLowerCase());
@@ -1970,6 +2078,8 @@ export default function App() {
     const updatedAccounts = accounts.filter(
       (acc) =>
         acc.role === 'super_admin' ||
+        acc.role === 'director_municipal' ||
+        acc.role === 'director_provincial' ||
         (acc.institutionId !== institutionId && !removedEmails.has(acc.email.toLowerCase()))
     );
 
@@ -2431,19 +2541,36 @@ export default function App() {
       setTimeout(() => setAccessDeniedNotice(null), 5000);
       return;
     }
+    if (
+      !isSuperAdminRole &&
+      ((newUser.role as string) === 'super_admin' ||
+        newUser.role === 'director_municipal' ||
+        newUser.role === 'director_provincial')
+    ) {
+      setAccessDeniedNotice(
+        'Restrição de Segurança: Apenas o Super Administrador pode criar contas de nível Municipal, Provincial ou SaaS.'
+      );
+      setTimeout(() => setAccessDeniedNotice(null), 5000);
+      return;
+    }
     const updatedUsers = [newUser, ...schoolUsers];
     setSchoolUsers(updatedUsers);
 
     const targetInstObj = institutions.find((i) => i.id === newUser.institutionId);
     const isMunDirector = newUser.role === 'director_municipal';
+    const isProvDirector = newUser.role === 'director_provincial';
+    const isTerritorialDirector = isMunDirector || isProvDirector;
+    const territorialLabel = isProvDirector
+      ? `Direcção Provincial da Educação de ${newUser.province || 'Angola'}`
+      : `Direcção Municipal da Educação de ${newUser.municipality || 'Angola'}`;
     const updatedAccounts = upsertAccountInList(accounts, {
       email: newUser.email,
       password,
       fullName: newUser.fullName,
       role: newUser.role,
-      institutionId: isMunDirector ? undefined : newUser.institutionId,
-      institutionName: isMunDirector
-        ? `Direcção Municipal da Educação de ${newUser.municipality || 'Angola'}`
+      institutionId: isTerritorialDirector ? undefined : newUser.institutionId,
+      institutionName: isTerritorialDirector
+        ? territorialLabel
         : targetInstObj?.name || currentInstitution?.name,
       municipality: newUser.municipality,
       province: newUser.province,
@@ -2499,14 +2626,22 @@ export default function App() {
 
     const newLog: AuditLogItem = {
       id: `log-${Date.now()}`,
-      institutionId: isMunDirector ? undefined : newUser.institutionId,
-      institutionName: isMunDirector
-        ? `Direcção Municipal de ${newUser.municipality || 'Educação'}`
+      institutionId: isTerritorialDirector ? undefined : newUser.institutionId,
+      institutionName: isTerritorialDirector
+        ? isProvDirector
+          ? `Direcção Provincial de ${newUser.province || 'Educação'}`
+          : `Direcção Municipal de ${newUser.municipality || 'Educação'}`
         : targetInstObj?.name || currentInstitution?.name,
       userName: currentUser?.fullName || 'Administrador',
       userRole: isSuperAdminRole ? 'Super Admin' : 'Director Geral',
-      action: isMunDirector ? 'NOVO_DIRECTOR_MUNICIPAL' : 'NOVO_UTILIZADOR_ESCOLA',
-      details: isMunDirector
+      action: isProvDirector
+        ? 'NOVO_DIRECTOR_PROVINCIAL'
+        : isMunDirector
+        ? 'NOVO_DIRECTOR_MUNICIPAL'
+        : 'NOVO_UTILIZADOR_ESCOLA',
+      details: isProvDirector
+        ? `Cadastramento do Director Provincial da Educação ${newUser.fullName} para a Província de ${newUser.province || 'Angola'}.`
+        : isMunDirector
         ? `Cadastramento do Director Municipal da Educação ${newUser.fullName} para o Município de ${newUser.municipality || 'Angola'}.`
         : `Cadastramento do utilizador ${newUser.fullName} com perfil ${newUser.role.replace(/_/g, ' ')}.`,
       timestamp: new Date().toISOString().replace('T', ' ').slice(0, 19),
@@ -2532,6 +2667,18 @@ export default function App() {
     if (!isSchoolAdminRole && !isSuperAdminRole) {
       setAccessDeniedNotice(
         'Restrição de Segurança: Não tem permissão para editar utilizadores.'
+      );
+      setTimeout(() => setAccessDeniedNotice(null), 5000);
+      return;
+    }
+    if (
+      !isSuperAdminRole &&
+      ((updatedUser.role as string) === 'super_admin' ||
+        updatedUser.role === 'director_municipal' ||
+        updatedUser.role === 'director_provincial')
+    ) {
+      setAccessDeniedNotice(
+        'Restrição de Segurança: Apenas o Super Administrador pode atribuir perfis de nível Municipal, Provincial ou SaaS.'
       );
       setTimeout(() => setAccessDeniedNotice(null), 5000);
       return;
@@ -2712,11 +2859,15 @@ export default function App() {
     const oldEmailLower = (previousEmail || updatedUser.email).trim().toLowerCase();
     const newEmailLower = updatedUser.email.trim().toLowerCase();
     const isMunDirector = updatedUser.role === 'director_municipal';
+    const isProvDirector = updatedUser.role === 'director_provincial';
+    const isTerritorialDirector = isMunDirector || isProvDirector;
 
     const normalizedUser: SchoolUser = {
       ...updatedUser,
       id:
-        updatedUser.id.startsWith('admin-') || updatedUser.id.startsWith('mun-')
+        updatedUser.id.startsWith('admin-') ||
+        updatedUser.id.startsWith('mun-') ||
+        updatedUser.id.startsWith('prov-')
           ? `su-${Date.now()}`
           : updatedUser.id,
       email: newEmailLower
@@ -2739,15 +2890,16 @@ export default function App() {
       deletedAccountEmails.push(oldEmailLower);
     }
     const targetInstObj = institutions.find((i) => i.id === normalizedUser.institutionId);
+    const territorialAccountTitle = isProvDirector
+      ? `Direcção Provincial da Educação de ${normalizedUser.province || 'Angola'}`
+      : `Direcção Municipal da Educação de ${normalizedUser.municipality || 'Angola'}`;
     const updatedAccounts = upsertAccountInList(workingAccounts, {
       email: newEmailLower,
       password: existingAccount?.password || '123',
       fullName: normalizedUser.fullName,
       role: normalizedUser.role,
-      institutionId: isMunDirector ? undefined : normalizedUser.institutionId,
-      institutionName: isMunDirector
-        ? `Direcção Municipal da Educação de ${normalizedUser.municipality || 'Angola'}`
-        : targetInstObj?.name,
+      institutionId: isTerritorialDirector ? undefined : normalizedUser.institutionId,
+      institutionName: isTerritorialDirector ? territorialAccountTitle : targetInstObj?.name,
       municipality: normalizedUser.municipality,
       province: normalizedUser.province,
       status: normalizedUser.status
@@ -2796,9 +2948,11 @@ export default function App() {
 
     const newLog: AuditLogItem = {
       id: `log-${Date.now()}`,
-      institutionId: isMunDirector ? undefined : normalizedUser.institutionId,
-      institutionName: isMunDirector
-        ? `Direcção Municipal de ${normalizedUser.municipality || 'Educação'}`
+      institutionId: isTerritorialDirector ? undefined : normalizedUser.institutionId,
+      institutionName: isTerritorialDirector
+        ? isProvDirector
+          ? `Direcção Provincial de ${normalizedUser.province || 'Educação'}`
+          : `Direcção Municipal de ${normalizedUser.municipality || 'Educação'}`
         : targetInstObj?.name,
       userName: currentUser?.fullName || 'Super Administrador',
       userRole: 'Super Admin',
@@ -3448,6 +3602,76 @@ export default function App() {
       return;
     }
 
+    if (input.channel === 'provincial_to_schools') {
+      if (!isProvincialDirectorRole) {
+        setAccessDeniedNotice(
+          'Restrição de Segurança: Apenas a Direcção Provincial pode emitir comunicados provinciais às escolas.'
+        );
+        setTimeout(() => setAccessDeniedNotice(null), 5000);
+        return;
+      }
+
+      const normProv = (v?: string) =>
+        (v || '')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .trim()
+          .toLowerCase();
+      const directorProv = normProv(currentUser.province);
+      const validInstIds = (input.targetInstitutionIds || []).filter((id) =>
+        institutions.some(
+          (i) => i.id === id && (!directorProv || normProv(i.province) === directorProv)
+        )
+      );
+
+      const created: Announcement = {
+        id: `com-${Date.now()}`,
+        channel: 'provincial_to_schools',
+        title: input.title,
+        content: input.content,
+        category: input.category,
+        priority: input.priority,
+        createdAt: new Date().toISOString(),
+        senderUserId: currentUser.id,
+        senderName: currentUser.fullName,
+        senderRole: 'director_provincial',
+        senderRoleLabel: `Director Provincial (${currentUser.province || 'Educação'})`,
+        senderEmail: currentUser.email,
+        province: currentUser.province,
+        targetScope: input.targetScope || 'all_schools',
+        targetInstitutionIds:
+          input.targetScope === 'selected_schools' ? validInstIds : undefined,
+        readByUserKeys: []
+      };
+
+      const updatedAnnouncements = [created, ...announcements];
+      setAnnouncements(updatedAnnouncements);
+
+      const newLog: AuditLogItem = {
+        id: `log-${Date.now()}`,
+        userName: currentUser.fullName,
+        userRole: 'Director Provincial',
+        action: 'COMUNICADO_PROVINCIAL',
+        details: `Emissão do comunicado provincial "${created.title}" (${currentUser.province || 'Província'}) para ${
+          created.targetScope === 'all_schools'
+            ? 'todas as escolas e municípios da província'
+            : `${created.targetInstitutionIds?.length || 0} escola(s)`
+        }.`,
+        timestamp: new Date().toISOString().replace('T', ' ').slice(0, 19)
+      };
+      const updatedLogs = [newLog, ...auditLogs];
+      setAuditLogs(updatedLogs);
+
+      commitCloudChanges({
+        upserts: {
+          announcements: [created],
+          auditLogs: [newLog]
+        },
+        fkContext: { institutions, classes, students, teachers }
+      });
+      return;
+    }
+
     if (input.channel === 'school_to_members') {
       if (!isSchoolAdminSenderAllowed(currentUser, activeRole) || !currentInstitution) {
         setAccessDeniedNotice(
@@ -3543,7 +3767,11 @@ export default function App() {
     if (changedAnnouncement) {
       setAnnouncements(updated);
       markAnnouncementReadInSupabase(announcementId, readKey).then((ok) => {
-        if (!ok && (isSuperAdminRole || isSchoolAdminRole || isMunicipalDirectorRole) && changedAnnouncement) {
+        if (
+          !ok &&
+          (isSuperAdminRole || isSchoolAdminRole || isMunicipalDirectorRole || isProvincialDirectorRole) &&
+          changedAnnouncement
+        ) {
           commitCloudChanges({
             upserts: { announcements: [changedAnnouncement] },
             fkContext: { institutions, classes, students, teachers }
@@ -3558,6 +3786,12 @@ export default function App() {
     if (!target) return;
 
     const allowedSuper = isSuperAdminRole && target.channel === 'super_to_schools';
+    const allowedProvincial =
+      isProvincialDirectorRole &&
+      target.channel === 'provincial_to_schools' &&
+      (!currentUser?.province ||
+        !target.province ||
+        target.province.trim().toLowerCase() === currentUser.province.trim().toLowerCase());
     const allowedMunicipal =
       isMunicipalDirectorRole &&
       target.channel === 'municipal_to_schools' &&
@@ -3570,7 +3804,7 @@ export default function App() {
       currentInstitution &&
       target.institutionId === currentInstitution.id;
 
-    if (!allowedSuper && !allowedMunicipal && !allowedSchool) {
+    if (!allowedSuper && !allowedProvincial && !allowedMunicipal && !allowedSchool) {
       setAccessDeniedNotice(
         'Restrição de Segurança: Não tem permissão para remover este comunicado.'
       );
@@ -4347,7 +4581,9 @@ export default function App() {
   // Handlers de Autenticação (Login e Logout 100% Supabase)
   const handleLogin = async (user: UserProfile, inst: Institution | null) => {
     const safeInst =
-      user.role === 'super_admin' || user.role === 'director_municipal'
+      user.role === 'super_admin' ||
+      user.role === 'director_municipal' ||
+      user.role === 'director_provincial'
         ? null
         : inst ||
           (user.institutionId ? institutions.find((i) => i.id === user.institutionId) || null : null);
@@ -4475,9 +4711,17 @@ export default function App() {
             setActiveRole(role);
           }}
           academicYear={academicYear}
-          availableAcademicYears={currentInstitution ? availableAcademicYears : []}
+          availableAcademicYears={
+            currentInstitution || isProvincialDirectorRole || isMunicipalDirectorRole
+              ? availableAcademicYears
+              : []
+          }
           activeInstitutionYear={currentInstitution ? activeInstitutionYear : undefined}
-          onChangeAcademicYear={currentInstitution ? (yr) => setAcademicYear(normalizeAcademicYear(yr)) : undefined}
+          onChangeAcademicYear={
+            currentInstitution || isProvincialDirectorRole || isMunicipalDirectorRole
+              ? (yr) => setAcademicYear(yr === 'todos' ? 'todos' : normalizeAcademicYear(yr))
+              : undefined
+          }
           currentTab={currentTab}
           onOpenSearch={() => setIsSearchOpen(true)}
           currentUser={currentUser}
@@ -4682,6 +4926,10 @@ export default function App() {
                 subjects={subjects}
                 activeSection={currentTab as MunicipalSection}
                 onSelectSection={handleSelectTab}
+                selectedAcademicYear={academicYear}
+                onChangeAcademicYear={(yr) =>
+                  setAcademicYear(yr === 'todos' ? 'todos' : normalizeAcademicYear(yr))
+                }
                 initialSelectedSchoolId={
                   navDeepLink?.tab === 'municipal_schools' ? navDeepLink.institutionId : undefined
                 }
@@ -4694,8 +4942,46 @@ export default function App() {
               />
             )}
 
+          {/* DIRECTOR PROVINCIAL DA EDUCAÇÃO VIEWS (Municípios e Escolas da Província) */}
+          {isProvincialDirectorRole &&
+            (currentTab === 'provincial_dashboard' ||
+              currentTab === 'provincial_schools' ||
+              currentTab === 'provincial_enrollment' ||
+              currentTab === 'provincial_performance' ||
+              currentTab === 'provincial_communications') && (
+              <ProvincialDirectorDashboard
+                currentUser={currentUser!}
+                activeRole={activeRole}
+                institutions={institutions}
+                classes={classes}
+                students={students}
+                teachers={teachers}
+                schoolUsers={schoolUsers}
+                grades={grades}
+                subjects={subjects}
+                activeSection={currentTab as ProvincialSection}
+                onSelectSection={handleSelectTab}
+                selectedAcademicYear={academicYear}
+                onChangeAcademicYear={(yr) =>
+                  setAcademicYear(yr === 'todos' ? 'todos' : normalizeAcademicYear(yr))
+                }
+                initialSelectedSchoolId={
+                  navDeepLink?.tab === 'provincial_schools' ? navDeepLink.institutionId : undefined
+                }
+                navigationKey={navDeepLink?.key}
+                announcements={scopedAnnouncements}
+                onSendAnnouncement={handleSendAnnouncement}
+                onMarkAnnouncementRead={handleMarkAnnouncementRead}
+                onDeleteAnnouncement={handleDeleteAnnouncement}
+                unreadAnnouncementsCount={unreadAnnouncementsCount}
+              />
+            )}
+
           {/* ESTADO DE CARREGAMENTO OU RECUPERAÇÃO DA ESCOLA DO UTILIZADOR */}
-          {!currentInstitution && !isSuperAdminRole && !isMunicipalDirectorRole && (
+          {!currentInstitution &&
+            !isSuperAdminRole &&
+            !isMunicipalDirectorRole &&
+            !isProvincialDirectorRole && (
             <div className="bg-white border border-emerald-100 rounded-2xl shadow-sm p-8 max-w-lg mx-auto my-8 text-center space-y-4">
               {isLoadingCloudData ? (
                 <>
@@ -4742,8 +5028,11 @@ export default function App() {
             </div>
           )}
 
-          {/* INSTITUTIONAL VIEWS (Bloqueadas para Super Administrador e Director Municipal) */}
-          {currentInstitution && !isSuperAdminRole && !isMunicipalDirectorRole && (
+          {/* INSTITUTIONAL VIEWS (Bloqueadas para Super Administrador, Director Municipal e Director Provincial) */}
+          {currentInstitution &&
+            !isSuperAdminRole &&
+            !isMunicipalDirectorRole &&
+            !isProvincialDirectorRole && (
             <>
               {/* PAINEL DO ALUNO E ENCARREGADO DE EDUCAÇÃO (Acesso Exclusivo) */}
               {isStudentOrGuardian &&

@@ -36,6 +36,8 @@ import {
   CheckCircle2
 } from 'lucide-react';
 import {
+  AcademicYearEntry,
+  AcademicYearStatus,
   Announcement,
   ClassRoom,
   EducationSubsystemCode,
@@ -64,7 +66,8 @@ import {
 } from '../../utils/academicPerformance';
 import {
   getStudentForAcademicYear,
-  normalizeAcademicYear
+  normalizeAcademicYear,
+  resolveInstitutionAcademicYears
 } from '../../utils/academicYear';
 import {
   buildConsolidatedPautaRows,
@@ -75,6 +78,10 @@ import {
   AnnouncementsCenter,
   CreateAnnouncementInput
 } from '../Communications/AnnouncementsCenter';
+import {
+  findProvinceByMunicipality,
+  getMunicipalitiesByProvince
+} from '../../data/angolaDivisaoAdministrativa';
 import { formatAngolaDate } from '../../utils/currency';
 
 export type MunicipalSection =
@@ -83,6 +90,13 @@ export type MunicipalSection =
   | 'municipal_enrollment'
   | 'municipal_performance'
   | 'municipal_communications';
+
+export type ProvincialSection =
+  | 'provincial_dashboard'
+  | 'provincial_schools'
+  | 'provincial_enrollment'
+  | 'provincial_performance'
+  | 'provincial_communications';
 
 interface MunicipalDirectorDashboardProps {
   currentUser: UserProfile;
@@ -94,8 +108,10 @@ interface MunicipalDirectorDashboardProps {
   schoolUsers?: SchoolUser[];
   grades: GradeRecord[];
   subjects: SchoolSubject[];
-  activeSection: MunicipalSection;
+  activeSection: MunicipalSection | ProvincialSection;
   onSelectSection: (tab: string) => void;
+  selectedAcademicYear?: string;
+  onChangeAcademicYear?: (year: string) => void;
   initialSelectedSchoolId?: string;
   initialSearchTerm?: string;
   navigationKey?: number;
@@ -158,6 +174,49 @@ interface SchoolSummary {
   taxaAbandono: number;
   mediaMfd: number | null;
   classBreakdown: ClassPerformanceSummary[];
+}
+
+interface MunicipalitySummary {
+  municipality: string;
+  schoolsCount: number;
+  publicSchoolsCount: number;
+  privateSchoolsCount: number;
+  comparticipadaSchoolsCount: number;
+  activeSchoolsCount: number;
+  classesCount: number;
+  teachersCount: number;
+  staffCount: number;
+  totalCapacity: number;
+  matriculados: number;
+  male: number;
+  female: number;
+  metrics: AcademicPerformanceMetrics;
+  avaliados: number;
+  aprovados: number;
+  recurso: number;
+  reprovados: number;
+  desistentes: number;
+  transferidos: number;
+  mediaMfd: number | null;
+}
+
+interface AcademicYearSummary {
+  year: string;
+  status: AcademicYearStatus;
+  schoolsCount: number;
+  classesCount: number;
+  totalCapacity: number;
+  matriculados: number;
+  male: number;
+  female: number;
+  metrics: AcademicPerformanceMetrics;
+  avaliados: number;
+  aprovados: number;
+  recurso: number;
+  reprovados: number;
+  desistentes: number;
+  transferidos: number;
+  mediaMfd: number | null;
 }
 
 type AgeBracketId =
@@ -334,6 +393,8 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
   subjects,
   activeSection,
   onSelectSection,
+  selectedAcademicYear,
+  onChangeAcademicYear,
   initialSelectedSchoolId,
   initialSearchTerm = '',
   navigationKey,
@@ -343,27 +404,66 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
   onDeleteAnnouncement,
   unreadAnnouncementsCount = 0
 }) => {
+  const isProvincial =
+    activeRole === 'director_provincial' ||
+    currentUser.role === 'director_provincial' ||
+    String(activeSection).startsWith('provincial_');
+  const sectionPrefix = isProvincial ? 'provincial' : 'municipal';
+  const normalizedSection: 'dashboard' | 'schools' | 'enrollment' | 'performance' | 'communications' =
+    activeSection.endsWith('_schools')
+      ? 'schools'
+      : activeSection.endsWith('_enrollment')
+      ? 'enrollment'
+      : activeSection.endsWith('_performance')
+      ? 'performance'
+      : activeSection.endsWith('_communications')
+      ? 'communications'
+      : 'dashboard';
+
   const municipalityName = currentUser.municipality || 'Município';
-  const provinceName = currentUser.province || '';
+  const provinceName = currentUser.province || 'Província';
+  const territoryLabel = isProvincial ? provinceName : municipalityName;
 
   const [searchQuery, setSearchQuery] = useState(initialSearchTerm);
+  const [selectedMunicipalityFilter, setSelectedMunicipalityFilter] = useState<string>('todos');
   const [selectedSchoolFilter, setSelectedSchoolFilter] = useState<string>(
     initialSelectedSchoolId || 'todas'
   );
   const [selectedGradeFilter, setSelectedGradeFilter] = useState<string>('todas');
-  const [selectedYearFilter, setSelectedYearFilter] = useState<string>('todos');
+  const [selectedYearFilter, setSelectedYearFilter] = useState<string>(
+    selectedAcademicYear || 'todos'
+  );
   const [selectedTypeFilter, setSelectedTypeFilter] = useState<
     'todos' | Institution['institutionType']
   >('todos');
   const [selectedPeriod, setSelectedPeriod] = useState<AcademicPerformancePeriod>('anual');
   const [enrollmentGroupTab, setEnrollmentGroupTab] = useState<
-    'consolidado' | 'faixa_etaria' | 'escola' | 'classe' | 'turma' | 'situacao_alunos'
+    | 'consolidado'
+    | 'ano_lectivo'
+    | 'municipio'
+    | 'faixa_etaria'
+    | 'escola'
+    | 'classe'
+    | 'turma'
+    | 'situacao_alunos'
   >('consolidado');
   const [studentStatusFilter, setStudentStatusFilter] = useState<
     'todos' | StudentPerformanceCategory
   >('todos');
   const [studentAgeFilter, setStudentAgeFilter] = useState<'todas' | AgeBracketId>('todas');
   const [studentGenderFilter, setStudentGenderFilter] = useState<'todos' | 'M' | 'F'>('todos');
+
+  useEffect(() => {
+    if (selectedAcademicYear !== undefined) {
+      setSelectedYearFilter(selectedAcademicYear);
+    }
+  }, [selectedAcademicYear]);
+
+  const handleYearFilterChange = (yr: string) => {
+    const normalized = yr === 'todos' ? 'todos' : normalizeAcademicYear(yr);
+    setSelectedYearFilter(normalized);
+    onChangeAcademicYear?.(normalized);
+  };
 
   // Drill-down modal para inspecionar uma escola ou consultar pauta de turma
   const [inspectedSchoolId, setInspectedSchoolId] = useState<string | null>(
@@ -379,40 +479,78 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
     }
   }, [initialSelectedSchoolId, navigationKey]);
 
-  // Escolas pertencentes exclusivamente ao Município do Director Municipal
+  // Escolas pertencentes exclusivamente ao Município (ou à Província no perfil provincial)
   const municipalityInstitutions = useMemo(() => {
+    if (isProvincial) {
+      const targetProv = normalizeText(provinceName);
+      if (!targetProv || targetProv === 'provincia') return institutions;
+      return institutions.filter((inst) => {
+        const instProv = normalizeText(inst.province);
+        if (instProv === targetProv) return true;
+        if (instProv === 'cuando cubango' && (targetProv === 'cubango' || targetProv === 'cuando')) {
+          const inferred = findProvinceByMunicipality(inst.municipality);
+          if (inferred) return normalizeText(inferred) === targetProv;
+        }
+        if (targetProv === 'cuando cubango' && (instProv === 'cubango' || instProv === 'cuando')) {
+          return true;
+        }
+        return false;
+      });
+    }
     const targetMun = normalizeText(municipalityName);
     if (!targetMun || targetMun === 'municipio') return institutions;
     return institutions.filter((inst) => normalizeText(inst.municipality) === targetMun);
-  }, [institutions, municipalityName]);
+  }, [institutions, isProvincial, provinceName, municipalityName]);
 
   const municipalityInstIds = useMemo(
     () => new Set(municipalityInstitutions.map((i) => i.id)),
     [municipalityInstitutions]
   );
 
-  // Anos lectivos existentes no município
-  const availableYears = useMemo(() => {
-    const set = new Set<string>();
+  // Municípios da província (oficiais + cadastrados nas escolas)
+  const provinceMunicipalitiesWithCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    if (isProvincial) {
+      getMunicipalitiesByProvince(provinceName).forEach((mun) => {
+        map.set(mun, 0);
+      });
+    }
     municipalityInstitutions.forEach((inst) => {
-      if (inst.activeAcademicYear) set.add(normalizeAcademicYear(inst.activeAcademicYear));
-      (inst.academicYears || []).forEach((y) => set.add(normalizeAcademicYear(y.year)));
-    });
-    classes.forEach((c) => {
-      if (municipalityInstIds.has(c.institutionId) && c.academicYear) {
-        set.add(normalizeAcademicYear(c.academicYear));
+      const mun = (inst.municipality || '').trim();
+      if (!mun) return;
+      const existingKey = Array.from(map.keys()).find(
+        (k) => normalizeText(k) === normalizeText(mun)
+      );
+      if (existingKey) {
+        map.set(existingKey, (map.get(existingKey) || 0) + 1);
+      } else {
+        map.set(mun, 1);
       }
     });
-    students.forEach((s) => {
-      if (municipalityInstIds.has(s.institutionId)) {
-        if (s.academicYear) set.add(normalizeAcademicYear(s.academicYear));
-        (s.academicHistory || []).forEach((h) => {
-          if (h.academicYear) set.add(normalizeAcademicYear(h.academicYear));
-        });
-      }
-    });
-    return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [municipalityInstitutions, municipalityInstIds, classes, students]);
+    return Array.from(map.entries())
+      .map(([municipality, schoolsCount]) => ({ municipality, schoolsCount }))
+      .sort((a, b) => {
+        if (b.schoolsCount !== a.schoolsCount) return b.schoolsCount - a.schoolsCount;
+        return a.municipality.localeCompare(b.municipality, 'pt');
+      });
+  }, [isProvincial, provinceName, municipalityInstitutions]);
+
+  // Todos os anos lectivos existentes no território (configurados + turmas + alunos + histórico + notas)
+  const availableYearEntries = useMemo<AcademicYearEntry[]>(() => {
+    return resolveInstitutionAcademicYears(
+      null,
+      classes.filter((c) => municipalityInstIds.has(c.institutionId)),
+      students.filter((s) => municipalityInstIds.has(s.institutionId)),
+      grades.filter((g) => municipalityInstIds.has(g.institutionId)),
+      [],
+      municipalityInstitutions
+    );
+  }, [municipalityInstitutions, municipalityInstIds, classes, students, grades]);
+
+  const availableYears = useMemo(
+    () => availableYearEntries.map((entry) => entry.year),
+    [availableYearEntries]
+  );
 
   const munClasses = useMemo(
     () =>
@@ -478,10 +616,7 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
         classes: instClasses,
         grades: instGrades,
         period: selectedPeriod,
-        academicYear:
-          selectedYearFilter !== 'todos'
-            ? selectedYearFilter
-            : inst.activeAcademicYear || undefined,
+        academicYear: selectedYearFilter !== 'todos' ? selectedYearFilter : undefined,
         customSubjects: instSubjects,
         pedagogicalConfig: inst.pedagogicalConfig
       });
@@ -695,6 +830,19 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
     const totalCapacity = schoolSummaries.reduce((sum, s) => sum + s.totalCapacity, 0);
 
     const metrics = computePerformanceMetrics(evaluatedData.allEvaluations, true);
+    const schoolMedias = schoolSummaries
+      .map((s) => s.mediaMfd)
+      .filter((v): v is number => v !== null);
+    const mediaMfdGeral =
+      schoolMedias.length > 0
+        ? Number((schoolMedias.reduce((acc, v) => acc + v, 0) / schoolMedias.length).toFixed(1))
+        : metrics.mediaGeral;
+
+    const activeMunicipalitiesCount = new Set(
+      schoolSummaries
+        .map((s) => normalizeText(s.institution.municipality))
+        .filter(Boolean)
+    ).size;
 
     return {
       schoolsCount,
@@ -703,6 +851,7 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
       comparticipadaSchoolsCount,
       activeSchoolsCount,
       inactiveSchoolsCount,
+      activeMunicipalitiesCount,
       classesCount,
       teachersCount,
       staffCount,
@@ -721,6 +870,7 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
       occupancyPct:
         totalCapacity > 0 ? Math.min(100, Math.round((matriculados / totalCapacity) * 100)) : 0,
       metrics,
+      mediaMfdGeral,
       avaliados: metrics.Avaliados,
       aprovados: metrics.Aprovados,
       aprovadosM: metrics.masculino.Aprovados,
@@ -745,10 +895,18 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
     return Array.from(set).sort(compareGradeLevels);
   }, [munClasses, munStudents]);
 
-  // Filtragem de escolas (por pesquisa, escola seleccionada e natureza pública/privada)
+  // Filtragem de escolas (por pesquisa, município, escola seleccionada e natureza pública/privada)
   const filteredSchools = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const targetMunFilter = normalizeText(selectedMunicipalityFilter);
     return schoolSummaries.filter((s) => {
+      if (
+        isProvincial &&
+        selectedMunicipalityFilter !== 'todos' &&
+        normalizeText(s.institution.municipality) !== targetMunFilter
+      ) {
+        return false;
+      }
       if (selectedSchoolFilter !== 'todas' && s.institution.id !== selectedSchoolFilter) {
         return false;
       }
@@ -761,17 +919,200 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
         s.institution.acronym.toLowerCase().includes(q) ||
         s.institution.code.toLowerCase().includes(q) ||
         s.institution.directorName.toLowerCase().includes(q) ||
+        (s.institution.municipality || '').toLowerCase().includes(q) ||
         (s.institution.phone || '').toLowerCase().includes(q) ||
         (s.institution.email || '').toLowerCase().includes(q) ||
         (s.institution.commune || '').toLowerCase().includes(q)
       );
     });
-  }, [schoolSummaries, selectedSchoolFilter, selectedTypeFilter, searchQuery]);
+  }, [
+    schoolSummaries,
+    isProvincial,
+    selectedMunicipalityFilter,
+    selectedSchoolFilter,
+    selectedTypeFilter,
+    searchQuery
+  ]);
 
   const filteredSchoolIds = useMemo(
     () => new Set(filteredSchools.map((s) => s.institution.id)),
     [filteredSchools]
   );
+
+  // Consolidado por Município (com escolas, turmas, alunos M/F, aproveitamento & rendimento)
+  const municipalitySummaries = useMemo<MunicipalitySummary[]>(() => {
+    const groupMap = new Map<
+      string,
+      {
+        municipality: string;
+        schools: SchoolSummary[];
+      }
+    >();
+
+    filteredSchools.forEach((s) => {
+      const munLabel = (s.institution.municipality || 'Sem Município').trim();
+      const key = normalizeText(munLabel) || 'sem_municipio';
+      const existing = groupMap.get(key) || { municipality: munLabel, schools: [] };
+      existing.schools.push(s);
+      groupMap.set(key, existing);
+    });
+
+    return Array.from(groupMap.values())
+      .map(({ municipality, schools }) => {
+        const evals = schools.flatMap(
+          (s) => evaluatedData.evalsByInstitution.get(s.institution.id) || []
+        );
+        const filteredEvals =
+          selectedGradeFilter !== 'todas'
+            ? evals.filter((ev) => ev.gradeLevel === selectedGradeFilter)
+            : evals;
+        const metrics = computePerformanceMetrics(filteredEvals, true);
+        const validMedias = schools
+          .map((s) => s.mediaMfd)
+          .filter((v): v is number => v !== null);
+        const mediaMfd =
+          validMedias.length > 0
+            ? Number((validMedias.reduce((acc, v) => acc + v, 0) / validMedias.length).toFixed(1))
+            : metrics.mediaGeral;
+
+        return {
+          municipality,
+          schoolsCount: schools.length,
+          publicSchoolsCount: schools.filter((s) => s.institution.institutionType === 'publica')
+            .length,
+          privateSchoolsCount: schools.filter((s) => s.institution.institutionType === 'privada')
+            .length,
+          comparticipadaSchoolsCount: schools.filter(
+            (s) => s.institution.institutionType === 'comparticipada'
+          ).length,
+          activeSchoolsCount: schools.filter((s) => s.institution.status === 'active').length,
+          classesCount: schools.reduce((sum, s) => sum + s.classesCount, 0),
+          teachersCount: schools.reduce((sum, s) => sum + s.teachersCount, 0),
+          staffCount: schools.reduce((sum, s) => sum + s.staffCount, 0),
+          totalCapacity: schools.reduce((sum, s) => sum + s.totalCapacity, 0),
+          matriculados: metrics.Total_Matriculados,
+          male: metrics.masculino.Total_Matriculados,
+          female: metrics.feminino.Total_Matriculados,
+          metrics,
+          avaliados: metrics.Avaliados,
+          aprovados: metrics.Aprovados,
+          recurso: metrics.emRecurso,
+          reprovados: metrics.Reprovados,
+          desistentes: metrics.Desistentes,
+          transferidos: metrics.Transferidos,
+          mediaMfd
+        };
+      })
+      .sort((a, b) => {
+        if (b.matriculados !== a.matriculados) return b.matriculados - a.matriculados;
+        return a.municipality.localeCompare(b.municipality, 'pt');
+      });
+  }, [filteredSchools, evaluatedData.evalsByInstitution, selectedGradeFilter]);
+
+  // Consolidado por Ano Lectivo (Todos os Anos Lectivos do Território)
+  const academicYearSummaries = useMemo<AcademicYearSummary[]>(() => {
+    const targetMunFilter = normalizeText(selectedMunicipalityFilter);
+    const scopedInsts = municipalityInstitutions.filter((inst) => {
+      if (
+        isProvincial &&
+        selectedMunicipalityFilter !== 'todos' &&
+        normalizeText(inst.municipality) !== targetMunFilter
+      ) {
+        return false;
+      }
+      if (selectedSchoolFilter !== 'todas' && inst.id !== selectedSchoolFilter) {
+        return false;
+      }
+      if (selectedTypeFilter !== 'todos' && inst.institutionType !== selectedTypeFilter) {
+        return false;
+      }
+      return true;
+    });
+
+    return availableYearEntries.map((entry) => {
+      const yr = entry.year;
+      const yearEvaluations: StudentPerformanceEvaluation[] = [];
+      let schoolsCount = 0;
+      let classesCount = 0;
+      let totalCapacity = 0;
+
+      scopedInsts.forEach((inst) => {
+        const yrClasses = classes.filter(
+          (c) =>
+            c.institutionId === inst.id &&
+            normalizeAcademicYear(c.academicYear) === yr &&
+            (selectedGradeFilter === 'todas' || c.gradeLevel === selectedGradeFilter)
+        );
+        const yrStudents = students
+          .filter((s) => s.institutionId === inst.id)
+          .map((s) => getStudentForAcademicYear(s, yr))
+          .filter(
+            (s): s is Student =>
+              s !== null &&
+              (selectedGradeFilter === 'todas' || s.gradeLevel === selectedGradeFilter)
+          );
+
+        const instHasConfiguredYear =
+          (inst.activeAcademicYear && normalizeAcademicYear(inst.activeAcademicYear) === yr) ||
+          (inst.academicYears || []).some((y) => normalizeAcademicYear(y.year) === yr);
+
+        if (yrClasses.length > 0 || yrStudents.length > 0 || instHasConfiguredYear) {
+          schoolsCount += 1;
+        }
+
+        classesCount += yrClasses.length;
+        totalCapacity += yrClasses.reduce((sum, c) => sum + c.maxCapacity, 0);
+
+        if (yrStudents.length > 0) {
+          const instSubjects = subjects.filter((s) => s.institutionId === inst.id);
+          const instGrades = grades.filter((g) => g.institutionId === inst.id);
+          const evals = evaluateStudentsPerformance({
+            students: yrStudents,
+            classes: yrClasses,
+            grades: instGrades,
+            period: selectedPeriod,
+            academicYear: yr,
+            customSubjects: instSubjects,
+            pedagogicalConfig: inst.pedagogicalConfig
+          });
+          yearEvaluations.push(...evals);
+        }
+      });
+
+      const metrics = computePerformanceMetrics(yearEvaluations, true);
+      return {
+        year: yr,
+        status: entry.status,
+        schoolsCount,
+        classesCount,
+        totalCapacity,
+        matriculados: metrics.Total_Matriculados,
+        male: metrics.masculino.Total_Matriculados,
+        female: metrics.feminino.Total_Matriculados,
+        metrics,
+        avaliados: metrics.Avaliados,
+        aprovados: metrics.Aprovados,
+        recurso: metrics.emRecurso,
+        reprovados: metrics.Reprovados,
+        desistentes: metrics.Desistentes,
+        transferidos: metrics.Transferidos,
+        mediaMfd: metrics.mediaGeral
+      };
+    });
+  }, [
+    availableYearEntries,
+    municipalityInstitutions,
+    isProvincial,
+    selectedMunicipalityFilter,
+    selectedSchoolFilter,
+    selectedTypeFilter,
+    selectedGradeFilter,
+    classes,
+    students,
+    subjects,
+    grades,
+    selectedPeriod
+  ]);
 
   // Todas as turmas do município filtradas
   const filteredClassPerformances = useMemo(() => {
@@ -1053,7 +1394,7 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
     };
   }, [filteredEvaluations]);
 
-  // Estatística agrupada por Classe (no Município ou Escola seleccionada)
+  // Estatística agrupada por Classe (no Município/Província ou Escola seleccionada)
   const gradeEnrollmentStats = useMemo(() => {
     const map = new Map<
       string,
@@ -1071,6 +1412,9 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
         reprovados: number;
         desistentes: number;
         transferidos: number;
+        mediaSum: number;
+        mediaCount: number;
+        mediaMfd: number | null;
       }
     >();
 
@@ -1089,7 +1433,10 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
         recurso: 0,
         reprovados: 0,
         desistentes: 0,
-        transferidos: 0
+        transferidos: 0,
+        mediaSum: 0,
+        mediaCount: 0,
+        mediaMfd: null
       };
       existing.schoolsCount.add(item.institution.id);
       existing.classesCount += 1;
@@ -1103,6 +1450,14 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
       existing.reprovados += item.reprovados;
       existing.desistentes += item.desistentes;
       existing.transferidos += item.transferidos;
+      if (item.mediaMfd !== null) {
+        existing.mediaSum += item.mediaMfd;
+        existing.mediaCount += 1;
+      }
+      existing.mediaMfd =
+        existing.mediaCount > 0
+          ? Number((existing.mediaSum / existing.mediaCount).toFixed(1))
+          : null;
       map.set(key, existing);
     });
 
@@ -1137,7 +1492,11 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
     if (!cls) return null;
     const inst = municipalityInstitutions.find((i) => i.id === cls.institutionId);
     if (!inst) return null;
-    const clsStudents = munStudents.filter((s) => s.classId === cls.id);
+    const targetClsYear = normalizeAcademicYear(cls.academicYear);
+    const clsStudents = students
+      .filter((s) => s.institutionId === inst.id)
+      .map((s) => getStudentForAcademicYear(s, targetClsYear))
+      .filter((s): s is Student => s !== null && s.classId === cls.id);
     const instSubjects = subjects.filter((s) => s.institutionId === inst.id);
     const clsSubjects = resolveSubjectsForClass(
       cls.subsystemCode,
@@ -1148,16 +1507,17 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
     );
     const instGrades = grades.filter((g) => g.institutionId === inst.id);
     return { cls, inst, clsStudents, clsSubjects, instGrades };
-  }, [pautaClassId, munClasses, municipalityInstitutions, munStudents, subjects, grades]);
+  }, [pautaClassId, munClasses, municipalityInstitutions, students, subjects, grades]);
 
   const inspectedSchool = useMemo(
     () => schoolSummaries.find((s) => s.institution.id === inspectedSchoolId) || null,
     [schoolSummaries, inspectedSchoolId]
   );
 
-  // Exportação CSV do Consolidado Municipal Completo
+  // Exportação CSV do Consolidado Municipal ou Provincial Completo
   const handleExportMunicipalCsv = () => {
     const headers = [
+      'Município',
       'Escola',
       'Código',
       'Natureza',
@@ -1178,12 +1538,14 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
       'Reprovados',
       'Desistentes',
       'Transferidos',
+      'Rendimento Escolar (Média)',
       'Taxa Aprovação (%)',
       'Taxa Reprovação (%)',
       'Taxa Abandono (%)'
     ];
     const rows = filteredSchools.map((s) =>
       [
+        `"${s.institution.municipality}"`,
         `"${s.institution.name}"`,
         `"${s.institution.code}"`,
         `"${INSTITUTION_TYPE_LABELS[s.institution.institutionType]}"`,
@@ -1204,6 +1566,7 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
         s.reprovados,
         s.desistentes,
         s.transferidos,
+        s.mediaMfd !== null ? s.mediaMfd.toFixed(1) : '--',
         formatPercentPT(s.metrics.Taxa_Aprovacao),
         formatPercentPT(s.metrics.Taxa_Reprovacao),
         formatPercentPT(s.metrics.Taxa_Abandono)
@@ -1211,7 +1574,8 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
     );
 
     const totalsRow = [
-      `"CONSOLIDADO DO MUNICÍPIO (${municipalityName.toUpperCase()})"`,
+      `"${isProvincial ? provinceName.toUpperCase() : municipalityName.toUpperCase()}"`,
+      `"CONSOLIDADO ${isProvincial ? 'PROVINCIAL' : 'DO MUNICÍPIO'} (${territoryLabel.toUpperCase()})"`,
       `"${municipalTotals.schoolsCount} escolas"`,
       `"Púb:${municipalTotals.publicSchoolsCount} Priv:${municipalTotals.privateSchoolsCount}"`,
       `"Activas:${municipalTotals.activeSchoolsCount}"`,
@@ -1231,14 +1595,17 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
       municipalTotals.reprovados,
       municipalTotals.desistentes,
       municipalTotals.transferidos,
+      municipalTotals.mediaMfdGeral !== null ? municipalTotals.mediaMfdGeral.toFixed(1) : '--',
       formatPercentPT(municipalTotals.metrics.Taxa_Aprovacao),
       formatPercentPT(municipalTotals.metrics.Taxa_Reprovacao),
       formatPercentPT(municipalTotals.metrics.Taxa_Abandono)
     ].join(';');
 
     const csv = [
-      `"REPÚBLICA DE ANGOLA - DIRECÇÃO MUNICIPAL DA EDUCAÇÃO DE ${municipalityName.toUpperCase()}"`,
-      `"RELATÓRIO CONSOLIDADO MUNICIPAL · PERÍODO: ${PERFORMANCE_PERIOD_LABELS[selectedPeriod].label.toUpperCase()} · ANO: ${
+      `"REPÚBLICA DE ANGOLA - DIRECÇÃO ${
+        isProvincial ? 'PROVINCIAL' : 'MUNICIPAL'
+      } DA EDUCAÇÃO DE ${territoryLabel.toUpperCase()}"`,
+      `"RELATÓRIO CONSOLIDADO ${isProvincial ? 'PROVINCIAL' : 'MUNICIPAL'} · PERÍODO: ${PERFORMANCE_PERIOD_LABELS[selectedPeriod].label.toUpperCase()} · ANO: ${
         selectedYearFilter === 'todos' ? 'TODOS OS ANOS' : selectedYearFilter
       } (${formatAngolaDate(new Date())})"`,
       headers.join(';'),
@@ -1250,12 +1617,22 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `Consolidado_Municipal_${municipalityName.replace(/\s+/g, '_')}_${selectedPeriod}.csv`;
+    link.download = `Consolidado_${isProvincial ? 'Provincial' : 'Municipal'}_${territoryLabel.replace(/\s+/g, '_')}_${selectedPeriod}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
   };
+
+  const schoolsDropdownOptions = useMemo(() => {
+    if (!isProvincial || selectedMunicipalityFilter === 'todos') {
+      return municipalityInstitutions;
+    }
+    const targetMun = normalizeText(selectedMunicipalityFilter);
+    return municipalityInstitutions.filter(
+      (i) => normalizeText(i.municipality) === targetMun
+    );
+  }, [isProvincial, selectedMunicipalityFilter, municipalityInstitutions]);
 
   // Barra de filtros partilhada nas secções analíticas
   const renderFiltersBar = () => (
@@ -1264,7 +1641,11 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
         <Search className="w-4 h-4 text-[#4b6755] absolute left-3 top-2.5" />
         <input
           type="text"
-          placeholder="Pesquisar escola, director, turma, classe ou aluno no município..."
+          placeholder={
+            isProvincial
+              ? 'Pesquisar município, escola, director, turma, classe ou aluno na província...'
+              : 'Pesquisar escola, director, turma, classe ou aluno no município...'
+          }
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           className="w-full bg-[#f7fbf8] text-[#064e26] text-xs rounded-xl pl-9 pr-4 py-2 border border-[#cde6d5] focus:border-[#067836] focus:ring-2 focus:ring-[#16a34a]/15 focus:outline-none"
@@ -1272,21 +1653,49 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
       </div>
 
       <div className="flex flex-wrap gap-2">
-        {availableYears.length > 0 && (
+        {isProvincial && (
           <select
-            value={selectedYearFilter}
-            onChange={(e) => setSelectedYearFilter(e.target.value)}
-            aria-label="Filtrar por Ano Lectivo"
+            value={selectedMunicipalityFilter}
+            onChange={(e) => {
+              setSelectedMunicipalityFilter(e.target.value);
+              setSelectedSchoolFilter('todas');
+            }}
+            aria-label="Filtrar por Município"
             className="bg-[#f7fbf8] text-[#064e26] text-xs rounded-xl px-3 py-2 border border-[#cde6d5] font-semibold focus:border-[#067836] focus:ring-2 focus:ring-[#16a34a]/15 focus:outline-none"
           >
-            <option value="todos">Todos os Anos Lectivos</option>
-            {availableYears.map((yr) => (
-              <option key={yr} value={yr}>
-                Ano {yr}
+            <option value="todos">
+              Todos os Municípios ({provinceMunicipalitiesWithCounts.length})
+            </option>
+            {provinceMunicipalitiesWithCounts.map((m) => (
+              <option key={m.municipality} value={m.municipality}>
+                {m.municipality}
+                {m.schoolsCount > 0 ? ` (${m.schoolsCount} esc.)` : ''}
               </option>
             ))}
           </select>
         )}
+
+        <select
+          value={selectedYearFilter}
+          onChange={(e) => handleYearFilterChange(e.target.value)}
+          aria-label="Filtrar por Ano Lectivo"
+          className="bg-[#f7fbf8] text-[#064e26] text-xs rounded-xl px-3 py-2 border border-[#cde6d5] font-bold focus:border-[#067836] focus:ring-2 focus:ring-[#16a34a]/15 focus:outline-none"
+        >
+          <option value="todos">
+            Todos os Anos Lectivos ({availableYearEntries.length})
+          </option>
+          {availableYearEntries.map((entry) => (
+            <option key={entry.year} value={entry.year}>
+              Ano {entry.year} (
+              {entry.status === 'encerrado'
+                ? 'Encerrado'
+                : entry.status === 'activo'
+                ? 'Activo'
+                : 'Planeado'}
+              )
+            </option>
+          ))}
+        </select>
 
         <select
           value={selectedPeriod}
@@ -1323,16 +1732,16 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
           className="bg-[#f7fbf8] text-[#064e26] text-xs rounded-xl px-3 py-2 border border-[#cde6d5] font-medium focus:border-[#067836] focus:ring-2 focus:ring-[#16a34a]/15 focus:outline-none"
         >
           <option value="todas">
-            Todas as Escolas ({municipalityInstitutions.length})
+            Todas as Escolas ({schoolsDropdownOptions.length})
           </option>
-          {municipalityInstitutions.map((inst) => (
+          {schoolsDropdownOptions.map((inst) => (
             <option key={inst.id} value={inst.id}>
               {inst.acronym} — {inst.name}
             </option>
           ))}
         </select>
 
-        {activeSection !== 'municipal_schools' && (
+        {normalizedSection !== 'schools' && (
           <select
             value={selectedGradeFilter}
             onChange={(e) => setSelectedGradeFilter(e.target.value)}
@@ -1369,8 +1778,74 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
     </div>
   );
 
-  // Secção de Comunicados funciona mesmo que o município ainda não tenha escolas cadastradas
-  if (activeSection === 'municipal_communications') {
+  // Barra visível de selecção de Todos os Anos Lectivos
+  const renderAcademicYearsStrip = () => {
+    if (academicYearSummaries.length === 0) return null;
+    return (
+      <div className="bg-white rounded-2xl border border-[#dce7df] shadow-[0_2px_10px_rgba(2,44,22,0.04)] px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 print:hidden">
+        <div className="flex items-center gap-2 text-xs font-bold text-[#064e26]">
+          <Calendar className="w-4 h-4 text-[#067836] shrink-0" />
+          <span>Anos Lectivos ({availableYears.length}):</span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => handleYearFilterChange('todos')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer border tabular-nums ${
+              selectedYearFilter === 'todos'
+                ? 'bg-[#067836] text-white border-[#067836] shadow-xs'
+                : 'bg-[#f7fbf8] text-[#064e26] border-[#cde6d5] hover:bg-[#eaf6ee]'
+            }`}
+          >
+            Todos os Anos Lectivos ({availableYears.length})
+          </button>
+
+          {academicYearSummaries.map((yrSummary) => {
+            const isSelected =
+              selectedYearFilter !== 'todos' &&
+              normalizeAcademicYear(selectedYearFilter) === yrSummary.year;
+            const statusText =
+              yrSummary.status === 'encerrado'
+                ? 'Encerrado'
+                : yrSummary.status === 'activo'
+                ? 'Activo'
+                : 'Planeado';
+            return (
+              <button
+                key={yrSummary.year}
+                type="button"
+                onClick={() => handleYearFilterChange(yrSummary.year)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer border tabular-nums ${
+                  isSelected
+                    ? 'bg-[#067836] text-white border-[#067836] shadow-xs'
+                    : 'bg-[#f7fbf8] text-[#064e26] border-[#cde6d5] hover:bg-[#eaf6ee]'
+                }`}
+              >
+                <span>{yrSummary.year}</span>
+                <span
+                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
+                    isSelected
+                      ? 'bg-white/20 text-white'
+                      : yrSummary.status === 'encerrado'
+                      ? 'bg-slate-100 text-slate-600'
+                      : yrSummary.status === 'activo'
+                      ? 'bg-[#eaf6ee] text-[#055827] border border-[#cde6d5]'
+                      : 'bg-sky-50 text-sky-700'
+                  }`}
+                >
+                  {statusText} · {yrSummary.matriculados} al.
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+
+  // Secção de Comunicados funciona mesmo que o município/província ainda não tenha escolas cadastradas
+  if (normalizedSection === 'communications') {
     return (
       <div className="space-y-6">
         <section className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#046d31] via-[#0b843d] to-[#17a24c] text-white px-5 sm:px-7 py-5 shadow-[0_10px_28px_rgba(3,94,41,0.16)] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
@@ -1380,28 +1855,31 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
             </div>
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-100/90 block">
-                Direcção Municipal da Educação {provinceName ? `· ${provinceName}` : ''}
+                {isProvincial
+                  ? 'Direcção Provincial da Educação · República de Angola'
+                  : `Direcção Municipal da Educação ${provinceName ? `· ${provinceName}` : ''}`}
               </span>
               <h1 className="font-display text-xl sm:text-2xl font-extrabold tracking-tight">
-                Comunicados &amp; Circulares — {municipalityName}
+                Comunicados &amp; Circulares — {territoryLabel}
               </h1>
               <p className="text-xs text-emerald-50/90 mt-0.5">
-                Emissão de directivas oficiais para as escolas do município e acompanhamento de
-                circulares da Administração Geral
+                {isProvincial
+                  ? 'Emissão de directivas provinciais para todas as escolas e municípios da província e acompanhamento de circulares da Administração Geral'
+                  : 'Emissão de directivas oficiais para as escolas do município e acompanhamento de circulares da Administração Geral'}
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap gap-2 print:hidden">
             {[
-              { id: 'municipal_dashboard', label: 'Painel Geral', icon: BarChart3 },
-              { id: 'municipal_schools', label: 'Escolas', icon: School },
-              { id: 'municipal_enrollment', label: 'Alunos & Matrículas', icon: Users },
-              { id: 'municipal_performance', label: 'Aproveitamento', icon: Award },
-              { id: 'municipal_communications', label: 'Comunicados', icon: Megaphone }
+              { id: `${sectionPrefix}_dashboard`, key: 'dashboard', label: 'Painel Geral', icon: BarChart3 },
+              { id: `${sectionPrefix}_schools`, key: 'schools', label: 'Escolas', icon: School },
+              { id: `${sectionPrefix}_enrollment`, key: 'enrollment', label: 'Alunos & Matrículas', icon: Users },
+              { id: `${sectionPrefix}_performance`, key: 'performance', label: 'Aproveitamento', icon: Award },
+              { id: `${sectionPrefix}_communications`, key: 'communications', label: 'Comunicados', icon: Megaphone }
             ].map((item) => {
               const Icon = item.icon;
-              const isActive = activeSection === item.id;
+              const isActive = normalizedSection === item.key;
               return (
                 <button
                   key={item.id}
@@ -1445,23 +1923,26 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
     );
   }
 
-  // Estado vazio se não houver escolas atribuídas ao município
+  // Estado vazio se não houver escolas atribuídas ao município/província
   if (municipalityInstitutions.length === 0) {
     return (
       <div className="space-y-6">
         <div className="bg-gradient-to-r from-[#046d31] via-[#0b843d] to-[#17a24c] rounded-2xl p-6 text-white shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
             <h1 className="font-display text-2xl font-extrabold tracking-tight">
-              Direcção Municipal da Educação de {municipalityName}
+              {isProvincial
+                ? `Direcção Provincial da Educação de ${provinceName}`
+                : `Direcção Municipal da Educação de ${municipalityName}`}
             </h1>
             <p className="text-xs sm:text-sm text-emerald-50/90 mt-1">
-              {provinceName ? `Província de ${provinceName} · ` : ''}Supervisão Municipal de
-              Escolas, Matrículas e Aproveitamento Escolar
+              {isProvincial
+                ? 'Supervisão Provincial de Municípios, Escolas, Matrículas e Aproveitamento Escolar'
+                : `${provinceName ? `Província de ${provinceName} · ` : ''}Supervisão Municipal de Escolas, Matrículas e Aproveitamento Escolar`}
             </p>
           </div>
           <button
             type="button"
-            onClick={() => onSelectSection('municipal_communications')}
+            onClick={() => onSelectSection(`${sectionPrefix}_communications`)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-bold cursor-pointer shrink-0"
           >
             <Megaphone className="w-4 h-4" />
@@ -1472,12 +1953,24 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
         <div className="bg-white rounded-2xl border border-[#dce7df] p-10 text-center space-y-2 shadow-[0_2px_10px_rgba(2,44,22,0.04)]">
           <Building2 className="w-10 h-10 text-[#067836] mx-auto opacity-80" />
           <h2 className="text-base font-bold text-[#064e26]">
-            Nenhuma escola registada no Município de {municipalityName}
+            {isProvincial
+              ? `Nenhuma escola registada na Província de ${provinceName}`
+              : `Nenhuma escola registada no Município de ${municipalityName}`}
           </h2>
           <p className="text-xs text-[#4b6755] max-w-md mx-auto">
-            Quando o Super Administrador cadastrar ou associar instituições ao município de{' '}
-            <strong>{municipalityName}</strong>, os indicadores consolidados surgirão aqui
-            automaticamente.
+            {isProvincial ? (
+              <>
+                Quando o Super Administrador cadastrar ou associar instituições à província de{' '}
+                <strong>{provinceName}</strong>, os indicadores consolidados por município e escola
+                surgirão aqui automaticamente.
+              </>
+            ) : (
+              <>
+                Quando o Super Administrador cadastrar ou associar instituições ao município de{' '}
+                <strong>{municipalityName}</strong>, os indicadores consolidados surgirão aqui
+                automaticamente.
+              </>
+            )}
           </p>
         </div>
       </div>
@@ -1486,7 +1979,7 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
 
   return (
     <div className="space-y-6">
-      {/* Banner Institucional Municipal */}
+      {/* Banner Institucional Municipal / Provincial */}
       <section className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#046d31] via-[#0b843d] to-[#17a24c] text-white px-5 sm:px-7 py-5 shadow-[0_10px_28px_rgba(3,94,41,0.16)] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div className="flex items-start sm:items-center gap-4">
           <div className="w-12 h-12 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
@@ -1494,13 +1987,25 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
           </div>
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-100/90 block">
-              Painel Exclusivo da Direcção Municipal {provinceName ? `· ${provinceName}` : ''}
+              {isProvincial
+                ? 'Painel Exclusivo da Direcção Provincial · República de Angola'
+                : `Painel Exclusivo da Direcção Municipal ${provinceName ? `· ${provinceName}` : ''}`}
             </span>
             <h1 className="font-display text-xl sm:text-2xl font-extrabold tracking-tight">
-              Direcção Municipal de {municipalityName}
+              {isProvincial
+                ? `Direcção Provincial de ${provinceName}`
+                : `Direcção Municipal de ${municipalityName}`}
             </h1>
             <p className="text-xs text-emerald-50/90 mt-0.5">
               Supervisão de{' '}
+              {isProvincial && (
+                <>
+                  <strong className="tabular-nums">
+                    {municipalTotals.activeMunicipalitiesCount}
+                  </strong>{' '}
+                  município(s),{' '}
+                </>
+              )}
               <strong className="tabular-nums">{municipalTotals.schoolsCount}</strong> escola(s),{' '}
               <strong className="tabular-nums">{municipalTotals.classesCount}</strong> turma(s),{' '}
               <strong className="tabular-nums">{municipalTotals.teachersCount}</strong>{' '}
@@ -1516,12 +2021,13 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
 
         <div className="flex flex-wrap gap-2 print:hidden">
           {[
-            { id: 'municipal_dashboard', label: 'Painel Geral', icon: BarChart3 },
-            { id: 'municipal_schools', label: 'Escolas & Directores', icon: School },
-            { id: 'municipal_enrollment', label: 'Alunos & Matrículas', icon: Users },
-            { id: 'municipal_performance', label: 'Aproveitamento', icon: Award },
+            { id: `${sectionPrefix}_dashboard`, key: 'dashboard', label: 'Painel Geral', icon: BarChart3 },
+            { id: `${sectionPrefix}_schools`, key: 'schools', label: 'Escolas & Directores', icon: School },
+            { id: `${sectionPrefix}_enrollment`, key: 'enrollment', label: 'Alunos & Matrículas', icon: Users },
+            { id: `${sectionPrefix}_performance`, key: 'performance', label: 'Aproveitamento', icon: Award },
             {
-              id: 'municipal_communications',
+              id: `${sectionPrefix}_communications`,
+              key: 'communications',
               label:
                 unreadAnnouncementsCount > 0
                   ? `Comunicados (${unreadAnnouncementsCount})`
@@ -1530,7 +2036,7 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
             }
           ].map((item) => {
             const Icon = item.icon;
-            const isActive = activeSection === item.id;
+            const isActive = normalizedSection === item.key;
             return (
               <button
                 key={item.id}
@@ -1550,7 +2056,7 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
         </div>
       </section>
 
-      {/* 6 KPIs Executivos da Rede Escolar Municipal */}
+      {/* 6 KPIs Executivos da Rede Escolar */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5">
         <div className="bg-white rounded-2xl border border-[#dce7df] p-4 shadow-[0_2px_10px_rgba(2,44,22,0.04)] flex items-start justify-between gap-2">
           <div className="min-w-0">
@@ -1578,7 +2084,9 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
               {municipalTotals.activeSchoolsCount}
             </div>
             <p className="text-[11px] text-[#4b6755] font-semibold mt-1 tabular-nums leading-snug">
-              {municipalTotals.inactiveSchoolsCount > 0
+              {isProvincial
+                ? `${municipalTotals.activeMunicipalitiesCount}/${provinceMunicipalitiesWithCounts.length} mun. c/ escolas`
+                : municipalTotals.inactiveSchoolsCount > 0
                 ? `${municipalTotals.inactiveSchoolsCount} suspensa(s)/pendente(s)`
                 : '100% da rede activa'}
             </p>
@@ -1622,7 +2130,9 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
 
         <div className="bg-white rounded-2xl border border-[#dce7df] p-4 shadow-[0_2px_10px_rgba(2,44,22,0.04)] flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <p className="text-[11px] font-semibold text-[#4b6755]">Turmas no Município</p>
+            <p className="text-[11px] font-semibold text-[#4b6755]">
+              {isProvincial ? 'Turmas na Província' : 'Turmas no Município'}
+            </p>
             <div className="text-2xl font-extrabold text-[#064e26] tabular-nums mt-1">
               {municipalTotals.classesCount}
             </div>
@@ -1644,8 +2154,11 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
               {formatPercentPT(municipalTotals.metrics.Taxa_Aprovacao)}
             </div>
             <p className="text-[11px] text-[#4b6755] font-semibold mt-1 tabular-nums leading-snug">
-              Aprov.: {municipalTotals.aprovados} · Repr.: {municipalTotals.reprovados} · Des.:{' '}
-              {municipalTotals.desistentes}
+              Média:{' '}
+              {municipalTotals.mediaMfdGeral !== null
+                ? `${municipalTotals.mediaMfdGeral.toFixed(1)} val.`
+                : '--'}{' '}
+              · Aprov.: {municipalTotals.aprovados} · Repr.: {municipalTotals.reprovados}
             </p>
           </div>
           <div className="w-9 h-9 rounded-xl bg-[#f5a623] text-white flex items-center justify-center shrink-0">
@@ -1655,11 +2168,12 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
       </section>
 
       {renderFiltersBar()}
+      {(isProvincial || academicYearSummaries.length > 1) && renderAcademicYearsStrip()}
 
       {/* =====================================================================
-          SECÇÃO 1: PAINEL GERAL CONSOLIDADO DO MUNICÍPIO
+          SECÇÃO 1: PAINEL GERAL CONSOLIDADO
          ===================================================================== */}
-      {activeSection === 'municipal_dashboard' && (
+      {normalizedSection === 'dashboard' && (
         <div className="space-y-6">
           {/* Estatísticas de Matrículas & Recursos Humanos */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -1671,7 +2185,7 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
                 </span>
                 <button
                   type="button"
-                  onClick={() => onSelectSection('municipal_enrollment')}
+                  onClick={() => onSelectSection(`${sectionPrefix}_enrollment`)}
                   className="text-[11px] font-bold text-white hover:underline cursor-pointer"
                 >
                   Ver Alunos →
@@ -1807,7 +2321,7 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
                 </span>
                 <button
                   type="button"
-                  onClick={() => onSelectSection('municipal_performance')}
+                  onClick={() => onSelectSection(`${sectionPrefix}_performance`)}
                   className="text-[11px] font-bold text-white hover:underline cursor-pointer"
                 >
                   Ver Detalhe Completo →
@@ -1825,7 +2339,12 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
                         <span className="font-bold text-[#064e26] truncate">
                           {s.institution.name}
                         </span>
-                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white border border-[#dce7df] text-[#4b6755]">
+                        {isProvincial && (
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#eaf6ee] border border-[#cde6d5] text-[#055827] shrink-0">
+                            {s.institution.municipality}
+                          </span>
+                        )}
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white border border-[#dce7df] text-[#4b6755] shrink-0">
                           {INSTITUTION_TYPE_LABELS[s.institution.institutionType]}
                         </span>
                       </div>
@@ -1833,6 +2352,12 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
                         <span className="text-[#4b6755]">
                           Alunos: <strong className="text-[#064e26]">{s.matriculados}</strong> ·
                           Turmas: <strong className="text-[#064e26]">{s.classesCount}</strong>
+                          {s.mediaMfd !== null ? (
+                            <>
+                              {' '}
+                              · Média: <strong className="text-[#064e26]">{s.mediaMfd.toFixed(1)}</strong>
+                            </>
+                          ) : null}
                         </span>
                         <span className="font-extrabold text-[#067836]">
                           {formatPercentPT(s.metrics.Taxa_Aprovacao)} aprov.
@@ -1987,11 +2512,227 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
             </div>
           </div>
 
+          {/* Consolidado por Ano Lectivo (Todos os Anos Lectivos) */}
+          {(isProvincial || academicYearSummaries.length > 1) && (
+            <div className="bg-white rounded-2xl border border-[#dce7df] shadow-[0_2px_10px_rgba(2,44,22,0.04)] overflow-hidden">
+              <div className="bg-gradient-to-r from-[#067836] to-[#149a45] text-white px-5 py-3 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider flex items-center gap-2">
+                  <Calendar className="w-4 h-4" />
+                  <span>
+                    Consolidado por Ano Lectivo — Todos os Anos Lectivos ({academicYearSummaries.length})
+                  </span>
+                </span>
+                <div className="flex items-center gap-2 text-[11px] text-white/90 tabular-nums">
+                  <span>{PERFORMANCE_PERIOD_LABELS[selectedPeriod].shortLabel}</span>
+                  {selectedYearFilter !== 'todos' && (
+                    <button
+                      type="button"
+                      onClick={() => handleYearFilterChange('todos')}
+                      className="px-2 py-0.5 rounded-lg bg-white/20 hover:bg-white/30 text-white font-bold cursor-pointer"
+                    >
+                      Ver Todos
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse min-w-[960px]">
+                  <thead>
+                    <tr className="bg-[#f7fbf8] text-[#4b6755] uppercase font-bold border-b border-[#dce7df]">
+                      <th className="py-3 px-4">Ano Lectivo</th>
+                      <th className="py-3 px-3 text-center">Estado</th>
+                      <th className="py-3 px-2.5 text-center">Escolas</th>
+                      <th className="py-3 px-2.5 text-center">Turmas</th>
+                      <th className="py-3 px-2.5 text-center">Matric. (M / F)</th>
+                      <th className="py-3 px-2.5 text-center">Aval.</th>
+                      <th className="py-3 px-2.5 text-center">Aprov.</th>
+                      <th className="py-3 px-2.5 text-center">Repr.</th>
+                      <th className="py-3 px-2.5 text-center">Desist. / Transf.</th>
+                      <th className="py-3 px-2.5 text-center">Rendimento</th>
+                      <th className="py-3 px-2.5 text-center">Tx. Aprov.</th>
+                      <th className="py-3 px-4 text-right">Acção</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#eaf2ec] text-[#064e26] tabular-nums">
+                    {academicYearSummaries.map((yr) => {
+                      const isSelected =
+                        selectedYearFilter !== 'todos' &&
+                        normalizeAcademicYear(selectedYearFilter) === yr.year;
+                      return (
+                        <tr
+                          key={yr.year}
+                          className={isSelected ? 'bg-[#eaf6ee]/70' : 'hover:bg-[#f7fbf8]'}
+                        >
+                          <td className="py-3 px-4 font-extrabold">{yr.year}</td>
+                          <td className="py-3 px-3 text-center">
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded-lg text-[10px] font-bold border ${
+                                yr.status === 'encerrado'
+                                  ? 'bg-slate-100 text-slate-700 border-slate-300'
+                                  : yr.status === 'activo'
+                                  ? 'bg-[#eaf6ee] text-[#055827] border-[#cde6d5]'
+                                  : 'bg-sky-50 text-sky-700 border-sky-200'
+                              }`}
+                            >
+                              {yr.status === 'encerrado'
+                                ? 'Encerrado'
+                                : yr.status === 'activo'
+                                ? 'Activo'
+                                : 'Planeado'}
+                            </span>
+                          </td>
+                          <td className="py-3 px-2.5 text-center font-semibold">{yr.schoolsCount}</td>
+                          <td className="py-3 px-2.5 text-center font-bold">{yr.classesCount}</td>
+                          <td className="py-3 px-2.5 text-center">
+                            <span className="font-extrabold">{yr.matriculados}</span>{' '}
+                            <span className="text-[11px] text-[#4b6755]">
+                              ({yr.male}/{yr.female})
+                            </span>
+                          </td>
+                          <td className="py-3 px-2.5 text-center">{yr.avaliados}</td>
+                          <td className="py-3 px-2.5 text-center font-bold text-[#055827]">
+                            {yr.aprovados}
+                          </td>
+                          <td className="py-3 px-2.5 text-center font-bold text-red-600">
+                            {yr.reprovados}
+                          </td>
+                          <td className="py-3 px-2.5 text-center text-[#4b6755]">
+                            {yr.desistentes} / {yr.transferidos}
+                          </td>
+                          <td className="py-3 px-2.5 text-center font-bold">
+                            {yr.mediaMfd !== null ? `${yr.mediaMfd.toFixed(1)} val.` : '--'}
+                          </td>
+                          <td className="py-3 px-2.5 text-center font-extrabold text-[#067836]">
+                            {formatPercentPT(yr.metrics.Taxa_Aprovacao)}
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleYearFilterChange(isSelected ? 'todos' : yr.year)
+                              }
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
+                                isSelected
+                                  ? 'bg-[#067836] text-white'
+                                  : 'bg-[#eaf6ee] hover:bg-[#d7efe0] text-[#055827]'
+                              }`}
+                            >
+                              <span>{isSelected ? 'Em Consulta' : 'Filtrar'}</span>
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Consolidado por Município (Vista Provincial) */}
+          {isProvincial && (
+            <div className="bg-white rounded-2xl border border-[#dce7df] shadow-[0_2px_10px_rgba(2,44,22,0.04)] overflow-hidden">
+              <div className="bg-gradient-to-r from-[#067836] to-[#149a45] text-white px-5 py-3 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider">
+                  Consolidado por Município — Província de {provinceName} (
+                  {municipalitySummaries.length})
+                </span>
+                <span className="text-[11px] text-white/85 tabular-nums">
+                  {provinceMunicipalitiesWithCounts.length} municípios oficiais na província ·{' '}
+                  {PERFORMANCE_PERIOD_LABELS[selectedPeriod].shortLabel}
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse min-w-[920px]">
+                  <thead>
+                    <tr className="bg-[#f7fbf8] text-[#4b6755] uppercase font-bold border-b border-[#dce7df]">
+                      <th className="py-3 px-4">Município</th>
+                      <th className="py-3 px-3 text-center">Escolas (Púb/Priv/Act.)</th>
+                      <th className="py-3 px-3 text-center">Turmas</th>
+                      <th className="py-3 px-3 text-center">Prof. / Func.</th>
+                      <th className="py-3 px-3 text-center">Alunos (M / F)</th>
+                      <th className="py-3 px-3 text-center">Tx. Aprov.</th>
+                      <th className="py-3 px-3 text-center">Rendimento (Média)</th>
+                      <th className="py-3 px-4 text-right">Filtro</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#eaf2ec] text-[#064e26] tabular-nums">
+                    {municipalitySummaries.map((m) => (
+                      <tr key={m.municipality} className="hover:bg-[#f7fbf8]">
+                        <td className="py-3 px-4 font-bold">{m.municipality}</td>
+                        <td className="py-3 px-3 text-center">
+                          <span className="font-extrabold">{m.schoolsCount}</span>{' '}
+                          <span className="text-[11px] text-[#4b6755]">
+                            ({m.publicSchoolsCount}/{m.privateSchoolsCount}/{m.activeSchoolsCount})
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-center font-bold">{m.classesCount}</td>
+                        <td className="py-3 px-3 text-center">
+                          {m.teachersCount} / {m.staffCount}
+                        </td>
+                        <td className="py-3 px-3 text-center">
+                          <span className="font-extrabold">{m.matriculados}</span>{' '}
+                          <span className="text-[11px] text-[#4b6755]">
+                            ({m.male}/{m.female})
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-center font-extrabold text-[#067836]">
+                          {formatPercentPT(m.metrics.Taxa_Aprovacao)}
+                        </td>
+                        <td className="py-3 px-3 text-center font-bold">
+                          {m.mediaMfd !== null ? `${m.mediaMfd.toFixed(1)} val.` : '--'}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedMunicipalityFilter(m.municipality);
+                              setSelectedSchoolFilter('todas');
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#eaf6ee] hover:bg-[#d7efe0] text-[#055827] font-bold cursor-pointer"
+                          >
+                            <span>Filtrar</span>
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    <tr className="bg-[#eaf6ee] font-extrabold text-[#055827] border-t-2 border-[#cde6d5]">
+                      <td className="py-3 px-4">CONSOLIDADO PROVINCIAL ({provinceName})</td>
+                      <td className="py-3 px-3 text-center">
+                        {municipalTotals.schoolsCount} ({municipalTotals.publicSchoolsCount}/
+                        {municipalTotals.privateSchoolsCount}/{municipalTotals.activeSchoolsCount})
+                      </td>
+                      <td className="py-3 px-3 text-center">{municipalTotals.classesCount}</td>
+                      <td className="py-3 px-3 text-center">
+                        {municipalTotals.teachersCount} / {municipalTotals.staffCount}
+                      </td>
+                      <td className="py-3 px-3 text-center">
+                        {municipalTotals.matriculados} ({municipalTotals.male}/
+                        {municipalTotals.female})
+                      </td>
+                      <td className="py-3 px-3 text-center">
+                        {formatPercentPT(municipalTotals.metrics.Taxa_Aprovacao)}
+                      </td>
+                      <td className="py-3 px-3 text-center">
+                        {municipalTotals.mediaMfdGeral !== null
+                          ? `${municipalTotals.mediaMfdGeral.toFixed(1)} val.`
+                          : '--'}
+                      </td>
+                      <td className="py-3 px-4 text-right">--</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           {/* Directório de Escolas, Alunos, Pessoal e Contactos dos Directores */}
           <div className="bg-white rounded-2xl border border-[#dce7df] shadow-[0_2px_10px_rgba(2,44,22,0.04)] overflow-hidden">
             <div className="bg-gradient-to-r from-[#067836] to-[#149a45] text-white px-5 py-3 flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider">
-                Escolas do Município, Pessoal &amp; Contactos dos Directores ({filteredSchools.length})
+                {isProvincial
+                  ? `Escolas da Província de ${provinceName}, Pessoal & Directores (${filteredSchools.length})`
+                  : `Escolas do Município, Pessoal & Contactos dos Directores (${filteredSchools.length})`}
               </span>
               <span className="text-[11px] text-white/85 tabular-nums">
                 Prof.: {municipalTotals.teachersCount} · Func.: {municipalTotals.staffCount}
@@ -2001,7 +2742,7 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
               <table className="w-full text-left text-xs border-collapse min-w-[920px]">
                 <thead>
                   <tr className="bg-[#f7fbf8] text-[#4b6755] uppercase font-bold border-b border-[#dce7df]">
-                    <th className="py-3 px-4">Escola &amp; Natureza</th>
+                    <th className="py-3 px-4">Escola &amp; Localização</th>
                     <th className="py-3 px-3">Director &amp; Contactos</th>
                     <th className="py-3 px-3 text-center">Estado</th>
                     <th className="py-3 px-3 text-center">Turmas</th>
@@ -2021,7 +2762,8 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
                           <div className="font-bold">{inst.name}</div>
                           <div className="text-[11px] text-[#4b6755]">
                             {inst.code} · {INSTITUTION_TYPE_LABELS[inst.institutionType]} ·{' '}
-                            {inst.commune || inst.municipality}
+                            {inst.municipality}
+                            {inst.commune ? ` (${inst.commune})` : ''}
                           </div>
                         </td>
                         <td className="py-3 px-3">
@@ -2077,7 +2819,11 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
                     );
                   })}
                   <tr className="bg-[#eaf6ee] font-extrabold text-[#055827] border-t-2 border-[#cde6d5]">
-                    <td className="py-3 px-4">CONSOLIDADO MUNICIPAL ({municipalityName})</td>
+                    <td className="py-3 px-4">
+                      {isProvincial
+                        ? `CONSOLIDADO PROVINCIAL (${provinceName})`
+                        : `CONSOLIDADO MUNICIPAL (${municipalityName})`}
+                    </td>
                     <td className="py-3 px-3 text-[11px] font-semibold">
                       {municipalTotals.activeSchoolsCount}/{municipalTotals.schoolsCount} em
                       funcionamento
@@ -2100,9 +2846,9 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
       )}
 
       {/* =====================================================================
-          SECÇÃO 2: TODAS AS ESCOLAS DO MUNICÍPIO & CONTACTOS DOS DIRECTORES
+          SECÇÃO 2: TODAS AS ESCOLAS & CONTACTOS DOS DIRECTORES
          ===================================================================== */}
-      {activeSection === 'municipal_schools' && (
+      {normalizedSection === 'schools' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredSchools.map((s) => {
             const inst = s.institution;
@@ -2136,8 +2882,10 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
                       <p className="text-xs text-[#4b6755] flex items-center gap-1 mt-0.5">
                         <MapPin className="w-3.5 h-3.5 text-[#067836] shrink-0" />
                         <span>
-                          {inst.commune || inst.neighborhood || inst.municipality},{' '}
-                          {inst.province}
+                          {inst.commune || inst.neighborhood
+                            ? `${inst.commune || inst.neighborhood}, `
+                            : ''}
+                          {inst.municipality}, {inst.province}
                         </span>
                       </p>
                     </div>
@@ -2149,7 +2897,7 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-5 gap-2 text-center bg-[#f7fbf8] border border-[#dce7df] rounded-xl p-3 tabular-nums">
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center bg-[#f7fbf8] border border-[#dce7df] rounded-xl p-3 tabular-nums">
                     <div>
                       <span className="text-[10px] font-semibold text-[#4b6755] block">
                         Turmas
@@ -2188,6 +2936,14 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
                       </span>
                       <strong className="text-sm font-extrabold text-[#067836]">
                         {formatPercentPT(s.metrics.Taxa_Aprovacao)}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-semibold text-[#4b6755] block">
+                        Média
+                      </span>
+                      <strong className="text-sm font-extrabold text-[#064e26]">
+                        {s.mediaMfd !== null ? s.mediaMfd.toFixed(1) : '--'}
                       </strong>
                     </div>
                   </div>
@@ -2266,9 +3022,9 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
 
       {/* =====================================================================
           SECÇÃO 3: ESTATÍSTICAS DE ALUNOS & MATRÍCULAS
-          (Total, Escola, Classe, Género, Faixa Etária, Aprovados, Reprovados, Transferidos, Abandono)
+          (Total, Município, Escola, Classe, Turma M/F, Género, Faixa Etária, Situação)
          ===================================================================== */}
-      {activeSection === 'municipal_enrollment' && (
+      {normalizedSection === 'enrollment' && (
         <div className="space-y-5">
           {/* Painel Resumo dos Indicadores de Alunos */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 tabular-nums">
@@ -2351,10 +3107,14 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
           <div className="bg-white rounded-2xl border border-[#dce7df] p-2 flex flex-wrap gap-1.5 print:hidden">
             {[
               { id: 'consolidado', label: 'Consolidado & Género' },
+              ...(isProvincial || academicYearSummaries.length > 1
+                ? [{ id: 'ano_lectivo', label: 'Por Ano Lectivo' }]
+                : []),
+              ...(isProvincial ? [{ id: 'municipio', label: 'Por Município' }] : []),
               { id: 'faixa_etaria', label: 'Por Faixa Etária' },
               { id: 'escola', label: 'Por Escola' },
               { id: 'classe', label: 'Por Classe' },
-              { id: 'turma', label: 'Por Turma' },
+              { id: 'turma', label: 'Por Turma (M/F)' },
               {
                 id: 'situacao_alunos',
                 label: 'Aprovados / Reprovados / Transferidos / Abandono'
@@ -2382,7 +3142,7 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#dce7df]">
                   <div>
                     <h2 className="text-base font-extrabold text-[#064e26]">
-                      Estatística Consolidada de Alunos — {municipalityName}
+                      Estatística Consolidada de Alunos — {territoryLabel}
                     </h2>
                     <p className="text-xs text-[#4b6755]">
                       Total agregado por género (M / F), ocupação de vagas, matrículas e
@@ -2576,6 +3336,176 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
             </div>
           )}
 
+          {/* Por Ano Lectivo */}
+          {(isProvincial || academicYearSummaries.length > 1) &&
+            (enrollmentGroupTab === 'ano_lectivo' || enrollmentGroupTab === 'consolidado') && (
+              <div className="bg-white rounded-2xl border border-[#dce7df] shadow-[0_2px_10px_rgba(2,44,22,0.04)] overflow-hidden">
+                <div className="bg-gradient-to-r from-[#067836] to-[#149a45] text-white px-5 py-3 flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider">
+                    Alunos &amp; Matrículas por Ano Lectivo ({academicYearSummaries.length})
+                  </span>
+                  <span className="text-[11px] text-white/85">Todos os Anos Lectivos</span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs border-collapse min-w-[920px]">
+                    <thead>
+                      <tr className="bg-[#f7fbf8] text-[#4b6755] uppercase font-bold border-b border-[#dce7df]">
+                        <th className="py-3 px-4">Ano Lectivo</th>
+                        <th className="py-3 px-3 text-center">Estado</th>
+                        <th className="py-3 px-3 text-center">Escolas</th>
+                        <th className="py-3 px-3 text-center">Turmas</th>
+                        <th className="py-3 px-3 text-center">M / F</th>
+                        <th className="py-3 px-3 text-center">Matriculados</th>
+                        <th className="py-3 px-3 text-center">Aprovados</th>
+                        <th className="py-3 px-3 text-center">Reprovados</th>
+                        <th className="py-3 px-3 text-center">Transf. / Desist.</th>
+                        <th className="py-3 px-3 text-center">Rendimento</th>
+                        <th className="py-3 px-4 text-right">Ocupação</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#eaf2ec] text-[#064e26] tabular-nums">
+                      {academicYearSummaries.map((yr) => {
+                        const occ =
+                          yr.totalCapacity > 0
+                            ? Math.min(100, Math.round((yr.matriculados / yr.totalCapacity) * 100))
+                            : 0;
+                        return (
+                          <tr key={yr.year} className="hover:bg-[#f7fbf8]">
+                            <td className="py-3 px-4 font-extrabold">{yr.year}</td>
+                            <td className="py-3 px-3 text-center">
+                              <span
+                                className={`inline-block px-2 py-0.5 rounded-lg text-[10px] font-bold border ${
+                                  yr.status === 'encerrado'
+                                    ? 'bg-slate-100 text-slate-700 border-slate-300'
+                                    : yr.status === 'activo'
+                                    ? 'bg-[#eaf6ee] text-[#055827] border-[#cde6d5]'
+                                    : 'bg-sky-50 text-sky-700 border-sky-200'
+                                }`}
+                              >
+                                {yr.status === 'encerrado'
+                                  ? 'Encerrado'
+                                  : yr.status === 'activo'
+                                  ? 'Activo'
+                                  : 'Planeado'}
+                              </span>
+                            </td>
+                            <td className="py-3 px-3 text-center">{yr.schoolsCount}</td>
+                            <td className="py-3 px-3 text-center">{yr.classesCount}</td>
+                            <td className="py-3 px-3 text-center">
+                              <span className="text-[#1d8cf8] font-semibold">{yr.male}</span> /{' '}
+                              <span className="text-[#16a34a] font-semibold">{yr.female}</span>
+                            </td>
+                            <td className="py-3 px-3 text-center font-extrabold">
+                              {yr.matriculados}
+                            </td>
+                            <td className="py-3 px-3 text-center font-bold text-[#055827]">
+                              {yr.aprovados}
+                            </td>
+                            <td className="py-3 px-3 text-center font-bold text-red-600">
+                              {yr.reprovados}
+                            </td>
+                            <td className="py-3 px-3 text-center text-[#4b6755]">
+                              {yr.transferidos} / {yr.desistentes}
+                            </td>
+                            <td className="py-3 px-3 text-center font-bold">
+                              {yr.mediaMfd !== null ? `${yr.mediaMfd.toFixed(1)} val.` : '--'}
+                            </td>
+                            <td className="py-3 px-4 text-right font-bold">{occ}%</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+          {/* Por Município (Vista Provincial) */}
+          {isProvincial &&
+            (enrollmentGroupTab === 'municipio' || enrollmentGroupTab === 'consolidado') && (
+              <div className="bg-white rounded-2xl border border-[#dce7df] shadow-[0_2px_10px_rgba(2,44,22,0.04)] overflow-hidden">
+                <div className="bg-gradient-to-r from-[#067836] to-[#149a45] text-white px-5 py-3 flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider">
+                    Alunos &amp; Matrículas por Município ({municipalitySummaries.length})
+                  </span>
+                  <span className="text-[11px] text-white/85">Província de {provinceName}</span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs border-collapse min-w-[920px]">
+                    <thead>
+                      <tr className="bg-[#f7fbf8] text-[#4b6755] uppercase font-bold border-b border-[#dce7df]">
+                        <th className="py-3 px-4">Município</th>
+                        <th className="py-3 px-3 text-center">Escolas</th>
+                        <th className="py-3 px-3 text-center">Turmas</th>
+                        <th className="py-3 px-3 text-center">M / F</th>
+                        <th className="py-3 px-3 text-center">Matriculados</th>
+                        <th className="py-3 px-3 text-center">Aprovados</th>
+                        <th className="py-3 px-3 text-center">Reprovados</th>
+                        <th className="py-3 px-3 text-center">Transf. / Desist.</th>
+                        <th className="py-3 px-3 text-center">Rendimento</th>
+                        <th className="py-3 px-4 text-right">Ocupação</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#eaf2ec] text-[#064e26] tabular-nums">
+                      {municipalitySummaries.map((m) => {
+                        const occ =
+                          m.totalCapacity > 0
+                            ? Math.min(100, Math.round((m.matriculados / m.totalCapacity) * 100))
+                            : 0;
+                        return (
+                          <tr key={m.municipality} className="hover:bg-[#f7fbf8]">
+                            <td className="py-3 px-4 font-bold">{m.municipality}</td>
+                            <td className="py-3 px-3 text-center">{m.schoolsCount}</td>
+                            <td className="py-3 px-3 text-center">{m.classesCount}</td>
+                            <td className="py-3 px-3 text-center">
+                              <span className="text-[#1d8cf8] font-semibold">{m.male}</span> /{' '}
+                              <span className="text-[#16a34a] font-semibold">{m.female}</span>
+                            </td>
+                            <td className="py-3 px-3 text-center font-extrabold">
+                              {m.matriculados}
+                            </td>
+                            <td className="py-3 px-3 text-center font-bold text-[#055827]">
+                              {m.aprovados}
+                            </td>
+                            <td className="py-3 px-3 text-center font-bold text-red-600">
+                              {m.reprovados}
+                            </td>
+                            <td className="py-3 px-3 text-center text-[#4b6755]">
+                              {m.transferidos} / {m.desistentes}
+                            </td>
+                            <td className="py-3 px-3 text-center font-bold">
+                              {m.mediaMfd !== null ? `${m.mediaMfd.toFixed(1)} val.` : '--'}
+                            </td>
+                            <td className="py-3 px-4 text-right font-bold">{occ}%</td>
+                          </tr>
+                        );
+                      })}
+                      <tr className="bg-[#eaf6ee] font-extrabold text-[#055827] border-t-2 border-[#cde6d5]">
+                        <td className="py-3 px-4">CONSOLIDADO DA PROVÍNCIA</td>
+                        <td className="py-3 px-3 text-center">{municipalTotals.schoolsCount}</td>
+                        <td className="py-3 px-3 text-center">{municipalTotals.classesCount}</td>
+                        <td className="py-3 px-3 text-center">
+                          {municipalTotals.male} / {municipalTotals.female}
+                        </td>
+                        <td className="py-3 px-3 text-center">{municipalTotals.matriculados}</td>
+                        <td className="py-3 px-3 text-center">{municipalTotals.aprovados}</td>
+                        <td className="py-3 px-3 text-center">{municipalTotals.reprovados}</td>
+                        <td className="py-3 px-3 text-center">
+                          {municipalTotals.transferidos} / {municipalTotals.desistentes}
+                        </td>
+                        <td className="py-3 px-3 text-center">
+                          {municipalTotals.mediaMfdGeral !== null
+                            ? `${municipalTotals.mediaMfdGeral.toFixed(1)} val.`
+                            : '--'}
+                        </td>
+                        <td className="py-3 px-4 text-right">{municipalTotals.occupancyPct}%</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
           {/* Por Escola */}
           {(enrollmentGroupTab === 'escola' || enrollmentGroupTab === 'consolidado') && (
             <div className="bg-white rounded-2xl border border-[#dce7df] shadow-[0_2px_10px_rgba(2,44,22,0.04)] overflow-hidden">
@@ -2583,10 +3513,10 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
                 <span className="text-xs font-bold uppercase tracking-wider">
                   Alunos &amp; Matrículas por Escola ({filteredSchools.length})
                 </span>
-                <span className="text-[11px] text-white/85">Município de {municipalityName}</span>
+                <span className="text-[11px] text-white/85">{territoryLabel}</span>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse min-w-[880px]">
+                <table className="w-full text-left text-xs border-collapse min-w-[920px]">
                   <thead>
                     <tr className="bg-[#f7fbf8] text-[#4b6755] uppercase font-bold border-b border-[#dce7df]">
                       <th className="py-3 px-4">Escola</th>
@@ -2597,6 +3527,7 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
                       <th className="py-3 px-3 text-center">Reprovados</th>
                       <th className="py-3 px-3 text-center">Transferidos</th>
                       <th className="py-3 px-3 text-center">Desistentes</th>
+                      <th className="py-3 px-3 text-center">Rendimento</th>
                       <th className="py-3 px-4 text-right">Ocupação</th>
                     </tr>
                   </thead>
@@ -2612,7 +3543,8 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
                             <div className="font-bold">{s.institution.name}</div>
                             <div className="text-[11px] text-[#4b6755]">
                               {INSTITUTION_TYPE_LABELS[s.institution.institutionType]} ·{' '}
-                              {s.institution.commune || s.institution.municipality}
+                              {s.institution.municipality}
+                              {s.institution.commune ? ` (${s.institution.commune})` : ''}
                             </div>
                           </td>
                           <td className="py-3 px-3 text-center">{s.classesCount}</td>
@@ -2633,12 +3565,17 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
                           <td className="py-3 px-3 text-center font-bold text-slate-600">
                             {s.desistentes}
                           </td>
+                          <td className="py-3 px-3 text-center font-bold">
+                            {s.mediaMfd !== null ? `${s.mediaMfd.toFixed(1)} val.` : '--'}
+                          </td>
                           <td className="py-3 px-4 text-right font-bold">{occ}%</td>
                         </tr>
                       );
                     })}
                     <tr className="bg-[#eaf6ee] font-extrabold text-[#055827] border-t-2 border-[#cde6d5]">
-                      <td className="py-3 px-4">CONSOLIDADO DO MUNICÍPIO</td>
+                      <td className="py-3 px-4">
+                        {isProvincial ? 'CONSOLIDADO DA PROVÍNCIA' : 'CONSOLIDADO DO MUNICÍPIO'}
+                      </td>
                       <td className="py-3 px-3 text-center">{municipalTotals.classesCount}</td>
                       <td className="py-3 px-3 text-center">
                         {municipalTotals.male} / {municipalTotals.female}
@@ -2648,6 +3585,11 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
                       <td className="py-3 px-3 text-center">{municipalTotals.reprovados}</td>
                       <td className="py-3 px-3 text-center">{municipalTotals.transferidos}</td>
                       <td className="py-3 px-3 text-center">{municipalTotals.desistentes}</td>
+                      <td className="py-3 px-3 text-center">
+                        {municipalTotals.mediaMfdGeral !== null
+                          ? `${municipalTotals.mediaMfdGeral.toFixed(1)} val.`
+                          : '--'}
+                      </td>
                       <td className="py-3 px-4 text-right">{municipalTotals.occupancyPct}%</td>
                     </tr>
                   </tbody>
@@ -2666,7 +3608,7 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
                 <span className="text-[11px] text-white/85">Consolidado Filtrado</span>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse min-w-[820px]">
+                <table className="w-full text-left text-xs border-collapse min-w-[860px]">
                   <thead>
                     <tr className="bg-[#f7fbf8] text-[#4b6755] uppercase font-bold border-b border-[#dce7df]">
                       <th className="py-3 px-4">Classe</th>
@@ -2678,6 +3620,7 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
                       <th className="py-3 px-3 text-center">Aprovados</th>
                       <th className="py-3 px-3 text-center">Reprovados</th>
                       <th className="py-3 px-3 text-center">Transf. / Desist.</th>
+                      <th className="py-3 px-3 text-center">Rendimento</th>
                       <th className="py-3 px-4 text-right">Ocupação</th>
                     </tr>
                   </thead>
@@ -2706,6 +3649,9 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
                           <td className="py-3 px-3 text-center text-[#4b6755]">
                             {g.transferidos} / {g.desistentes}
                           </td>
+                          <td className="py-3 px-3 text-center font-bold">
+                            {g.mediaMfd !== null ? `${g.mediaMfd.toFixed(1)} val.` : '--'}
+                          </td>
                           <td className="py-3 px-4 text-right font-bold">{occ}%</td>
                         </tr>
                       );
@@ -2716,49 +3662,64 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
             </div>
           )}
 
-          {/* Por Turma */}
+          {/* Por Turma (M/F) */}
           {enrollmentGroupTab === 'turma' && (
             <div className="bg-white rounded-2xl border border-[#dce7df] shadow-[0_2px_10px_rgba(2,44,22,0.04)] overflow-hidden">
               <div className="bg-gradient-to-r from-[#067836] to-[#149a45] text-white px-5 py-3 flex items-center justify-between">
                 <span className="text-xs font-bold uppercase tracking-wider">
-                  Matriculados por Turma e Género ({filteredClassPerformances.length})
+                  Matriculados por Turma e Género (M / F) ({filteredClassPerformances.length})
                 </span>
                 <span className="text-[11px] text-white/85">Detalhe Completo</span>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse min-w-[780px]">
+                <table className="w-full text-left text-xs border-collapse min-w-[880px]">
                   <thead>
                     <tr className="bg-[#f7fbf8] text-[#4b6755] uppercase font-bold border-b border-[#dce7df]">
-                      <th className="py-3 px-4">Escola</th>
+                      <th className="py-3 px-4">Escola / Município</th>
                       <th className="py-3 px-4">Classe</th>
                       <th className="py-3 px-4">Turma</th>
-                      <th className="py-3 px-4 text-center">Turno / Sala</th>
-                      <th className="py-3 px-4 text-center">Masculino (M)</th>
-                      <th className="py-3 px-4 text-center">Feminino (F)</th>
-                      <th className="py-3 px-4 text-center">Total / Cap.</th>
+                      <th className="py-3 px-3 text-center">Turno / Sala</th>
+                      <th className="py-3 px-3 text-center">Masculino (M)</th>
+                      <th className="py-3 px-3 text-center">Feminino (F)</th>
+                      <th className="py-3 px-3 text-center">Total / Cap.</th>
+                      <th className="py-3 px-3 text-center">Média</th>
+                      <th className="py-3 px-4 text-right">Tx. Aprov.</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#eaf2ec] text-[#064e26] tabular-nums">
                     {filteredClassPerformances.map((c) => (
                       <tr key={c.classRoom.id} className="hover:bg-[#f7fbf8]">
-                        <td className="py-3 px-4 font-semibold">
-                          {c.institution.acronym} — {c.institution.name}
+                        <td className="py-3 px-4">
+                          <div className="font-semibold">
+                            {c.institution.acronym} — {c.institution.name}
+                          </div>
+                          {isProvincial && (
+                            <div className="text-[11px] text-[#4b6755]">
+                              {c.institution.municipality}
+                            </div>
+                          )}
                         </td>
                         <td className="py-3 px-4">{c.classRoom.gradeLevel}</td>
                         <td className="py-3 px-4 font-bold">
                           {c.classRoom.name} ({c.classRoom.code})
                         </td>
-                        <td className="py-3 px-4 text-center capitalize text-[#4b6755]">
+                        <td className="py-3 px-3 text-center capitalize text-[#4b6755]">
                           {c.classRoom.shift} · {c.classRoom.room}
                         </td>
-                        <td className="py-3 px-4 text-center text-[#1d8cf8] font-semibold">
+                        <td className="py-3 px-3 text-center text-[#1d8cf8] font-semibold">
                           {c.male}
                         </td>
-                        <td className="py-3 px-4 text-center text-[#16a34a] font-semibold">
+                        <td className="py-3 px-3 text-center text-[#16a34a] font-semibold">
                           {c.female}
                         </td>
-                        <td className="py-3 px-4 text-center font-extrabold">
+                        <td className="py-3 px-3 text-center font-extrabold">
                           {c.matriculados} / {c.classRoom.maxCapacity}
+                        </td>
+                        <td className="py-3 px-3 text-center font-bold">
+                          {c.mediaMfd !== null ? `${c.mediaMfd.toFixed(1)}` : '--'}
+                        </td>
+                        <td className="py-3 px-4 text-right font-bold text-[#067836]">
+                          {formatPercentPT(c.metrics.Taxa_Aprovacao)}
                         </td>
                       </tr>
                     ))}
@@ -2925,16 +3886,16 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
       )}
 
       {/* =====================================================================
-          SECÇÃO 4: INDICADORES DE APROVEITAMENTO ESCOLAR (9 INDICADORES MED)
+          SECÇÃO 4: INDICADORES DE APROVEITAMENTO & RENDIMENTO ESCOLAR (9 INDICADORES MED)
          ===================================================================== */}
-      {activeSection === 'municipal_performance' && (
+      {normalizedSection === 'performance' && (
         <div className="space-y-6">
-          {/* 9 Indicadores Oficiais MED do Município */}
+          {/* 9 Indicadores Oficiais MED */}
           <div className="bg-white rounded-2xl border border-[#dce7df] shadow-[0_2px_10px_rgba(2,44,22,0.04)] p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-extrabold text-[#064e26] uppercase tracking-wide">
-                  Indicadores Oficiais de Aproveitamento — {municipalityName} (
+                  Indicadores Oficiais de Aproveitamento &amp; Rendimento — {territoryLabel} (
                   {PERFORMANCE_PERIOD_LABELS[selectedPeriod].label})
                 </h2>
                 <p className="text-xs text-[#4b6755]">
@@ -2942,7 +3903,9 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
                 </p>
               </div>
               <span className="text-xs font-bold text-[#055827] bg-[#eaf6ee] border border-[#cde6d5] px-3 py-1 rounded-xl tabular-nums">
-                Média Geral: {filteredMetrics.mediaGeral !== null ? filteredMetrics.mediaGeral.toFixed(1) : '--'} val.
+                Rendimento Geral (Média):{' '}
+                {filteredMetrics.mediaGeral !== null ? filteredMetrics.mediaGeral.toFixed(1) : '--'}{' '}
+                val.
               </span>
             </div>
 
@@ -2973,11 +3936,193 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
             </div>
           </div>
 
-          {/* Tabela de Aproveitamento por Escola (com os 9 indicadores MED) */}
+          {/* Aproveitamento e Rendimento Escolar por Ano Lectivo */}
+          {(isProvincial || academicYearSummaries.length > 1) && (
+            <div className="bg-white rounded-2xl border border-[#dce7df] shadow-[0_2px_10px_rgba(2,44,22,0.04)] overflow-hidden">
+              <div className="bg-gradient-to-r from-[#067836] to-[#149a45] text-white px-5 py-3 flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider">
+                  Aproveitamento e Rendimento Escolar por Ano Lectivo ({academicYearSummaries.length})
+                </span>
+                <span className="text-[11px] text-white/85">
+                  {PERFORMANCE_PERIOD_LABELS[selectedPeriod].label}
+                </span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse min-w-[980px]">
+                  <thead>
+                    <tr className="bg-[#f7fbf8] text-[#4b6755] uppercase font-bold border-b border-[#dce7df]">
+                      <th className="py-3 px-4">Ano Lectivo</th>
+                      <th className="py-3 px-2.5 text-center">Matric.</th>
+                      <th className="py-3 px-2.5 text-center">Aval.</th>
+                      <th className="py-3 px-2.5 text-center">Aprov.</th>
+                      <th className="py-3 px-2.5 text-center">Repr.</th>
+                      <th className="py-3 px-2.5 text-center">Desist.</th>
+                      <th className="py-3 px-2.5 text-center">Transf.</th>
+                      <th className="py-3 px-2.5 text-center">Média (val.)</th>
+                      <th className="py-3 px-2.5 text-center">Tx. Aprov.</th>
+                      <th className="py-3 px-2.5 text-center">Tx. Repr.</th>
+                      <th className="py-3 px-3 text-right">Tx. Aband.</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#eaf2ec] text-[#064e26] tabular-nums">
+                    {academicYearSummaries.map((yr) => (
+                      <tr key={yr.year} className="hover:bg-[#f7fbf8]">
+                        <td className="py-3 px-4">
+                          <div className="font-extrabold">{yr.year}</div>
+                          <div className="text-[11px] text-[#4b6755]">
+                            {yr.status === 'encerrado'
+                              ? 'Encerrado'
+                              : yr.status === 'activo'
+                              ? 'Activo'
+                              : 'Planeado'}{' '}
+                            · {yr.schoolsCount} escola(s) · {yr.classesCount} turma(s)
+                          </div>
+                        </td>
+                        <td className="py-3 px-2.5 text-center font-bold">{yr.matriculados}</td>
+                        <td className="py-3 px-2.5 text-center">{yr.avaliados}</td>
+                        <td className="py-3 px-2.5 text-center font-bold text-[#055827]">
+                          {yr.aprovados}
+                        </td>
+                        <td className="py-3 px-2.5 text-center font-bold text-red-600">
+                          {yr.reprovados}
+                          {yr.recurso > 0 && (
+                            <span className="text-[10px] text-amber-700 font-semibold block">
+                              ({yr.recurso} rec.)
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-2.5 text-center font-semibold text-slate-600">
+                          {yr.desistentes}
+                        </td>
+                        <td className="py-3 px-2.5 text-center font-semibold text-amber-700">
+                          {yr.transferidos}
+                        </td>
+                        <td className="py-3 px-2.5 text-center font-bold">
+                          {yr.mediaMfd !== null ? yr.mediaMfd.toFixed(1) : '--'}
+                        </td>
+                        <td className="py-3 px-2.5 text-center font-extrabold text-[#067836]">
+                          {formatPercentPT(yr.metrics.Taxa_Aprovacao)}
+                        </td>
+                        <td className="py-3 px-2.5 text-center font-bold text-red-600">
+                          {formatPercentPT(yr.metrics.Taxa_Reprovacao)}
+                        </td>
+                        <td className="py-3 px-3 text-right font-bold text-slate-700">
+                          {formatPercentPT(yr.metrics.Taxa_Abandono)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Aproveitamento e Rendimento Escolar por Município (Vista Provincial) */}
+          {isProvincial && (
+            <div className="bg-white rounded-2xl border border-[#dce7df] shadow-[0_2px_10px_rgba(2,44,22,0.04)] overflow-hidden">
+              <div className="bg-gradient-to-r from-[#067836] to-[#149a45] text-white px-5 py-3 flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider">
+                  Aproveitamento e Rendimento Escolar por Município ({municipalitySummaries.length})
+                </span>
+                <span className="text-[11px] text-white/85">
+                  {PERFORMANCE_PERIOD_LABELS[selectedPeriod].label}
+                </span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse min-w-[980px]">
+                  <thead>
+                    <tr className="bg-[#f7fbf8] text-[#4b6755] uppercase font-bold border-b border-[#dce7df]">
+                      <th className="py-3 px-4">Município</th>
+                      <th className="py-3 px-2.5 text-center">Matric.</th>
+                      <th className="py-3 px-2.5 text-center">Aval.</th>
+                      <th className="py-3 px-2.5 text-center">Aprov.</th>
+                      <th className="py-3 px-2.5 text-center">Repr.</th>
+                      <th className="py-3 px-2.5 text-center">Desist.</th>
+                      <th className="py-3 px-2.5 text-center">Transf.</th>
+                      <th className="py-3 px-2.5 text-center">Média (val.)</th>
+                      <th className="py-3 px-2.5 text-center">Tx. Aprov.</th>
+                      <th className="py-3 px-2.5 text-center">Tx. Repr.</th>
+                      <th className="py-3 px-3 text-right">Tx. Aband.</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#eaf2ec] text-[#064e26] tabular-nums">
+                    {municipalitySummaries.map((m) => (
+                      <tr key={m.municipality} className="hover:bg-[#f7fbf8]">
+                        <td className="py-3 px-4">
+                          <div className="font-bold">{m.municipality}</div>
+                          <div className="text-[11px] text-[#4b6755]">
+                            {m.schoolsCount} escola(s) · {m.classesCount} turma(s)
+                          </div>
+                        </td>
+                        <td className="py-3 px-2.5 text-center font-bold">{m.matriculados}</td>
+                        <td className="py-3 px-2.5 text-center">{m.avaliados}</td>
+                        <td className="py-3 px-2.5 text-center font-bold text-[#055827]">
+                          {m.aprovados}
+                        </td>
+                        <td className="py-3 px-2.5 text-center font-bold text-red-600">
+                          {m.reprovados}
+                          {m.recurso > 0 && (
+                            <span className="text-[10px] text-amber-700 font-semibold block">
+                              ({m.recurso} rec.)
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-2.5 text-center font-semibold text-slate-600">
+                          {m.desistentes}
+                        </td>
+                        <td className="py-3 px-2.5 text-center font-semibold text-amber-700">
+                          {m.transferidos}
+                        </td>
+                        <td className="py-3 px-2.5 text-center font-bold">
+                          {m.mediaMfd !== null ? m.mediaMfd.toFixed(1) : '--'}
+                        </td>
+                        <td className="py-3 px-2.5 text-center font-extrabold text-[#067836]">
+                          {formatPercentPT(m.metrics.Taxa_Aprovacao)}
+                        </td>
+                        <td className="py-3 px-2.5 text-center font-bold text-red-600">
+                          {formatPercentPT(m.metrics.Taxa_Reprovacao)}
+                        </td>
+                        <td className="py-3 px-3 text-right font-bold text-slate-700">
+                          {formatPercentPT(m.metrics.Taxa_Abandono)}
+                        </td>
+                      </tr>
+                    ))}
+                    <tr className="bg-[#eaf6ee] font-extrabold text-[#055827] border-t-2 border-[#cde6d5]">
+                      <td className="py-3 px-4">CONSOLIDADO DA PROVÍNCIA</td>
+                      <td className="py-3 px-2.5 text-center">{municipalTotals.matriculados}</td>
+                      <td className="py-3 px-2.5 text-center">{municipalTotals.avaliados}</td>
+                      <td className="py-3 px-2.5 text-center">{municipalTotals.aprovados}</td>
+                      <td className="py-3 px-2.5 text-center">{municipalTotals.reprovados}</td>
+                      <td className="py-3 px-2.5 text-center">{municipalTotals.desistentes}</td>
+                      <td className="py-3 px-2.5 text-center">{municipalTotals.transferidos}</td>
+                      <td className="py-3 px-2.5 text-center">
+                        {municipalTotals.mediaMfdGeral !== null
+                          ? municipalTotals.mediaMfdGeral.toFixed(1)
+                          : '--'}
+                      </td>
+                      <td className="py-3 px-2.5 text-center">
+                        {formatPercentPT(municipalTotals.metrics.Taxa_Aprovacao)}
+                      </td>
+                      <td className="py-3 px-2.5 text-center">
+                        {formatPercentPT(municipalTotals.metrics.Taxa_Reprovacao)}
+                      </td>
+                      <td className="py-3 px-3 text-right">
+                        {formatPercentPT(municipalTotals.metrics.Taxa_Abandono)}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Tabela de Aproveitamento por Escola (com os 9 indicadores MED + Rendimento) */}
           <div className="bg-white rounded-2xl border border-[#dce7df] shadow-[0_2px_10px_rgba(2,44,22,0.04)] overflow-hidden">
             <div className="bg-gradient-to-r from-[#067836] to-[#149a45] text-white px-5 py-3 flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider">
-                Aproveitamento Escolar por Escola ({filteredSchools.length})
+                Aproveitamento &amp; Rendimento Escolar por Escola ({filteredSchools.length})
               </span>
               <span className="text-[11px] text-white/85">
                 {PERFORMANCE_PERIOD_LABELS[selectedPeriod].label}
@@ -2985,7 +4130,7 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse min-w-[960px]">
+              <table className="w-full text-left text-xs border-collapse min-w-[980px]">
                 <thead>
                   <tr className="bg-[#f7fbf8] text-[#4b6755] uppercase font-bold border-b border-[#dce7df]">
                     <th className="py-3 px-4">Escola</th>
@@ -2995,6 +4140,7 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
                     <th className="py-3 px-2.5 text-center">Repr.</th>
                     <th className="py-3 px-2.5 text-center">Desist.</th>
                     <th className="py-3 px-2.5 text-center">Transf.</th>
+                    <th className="py-3 px-2.5 text-center">Média (val.)</th>
                     <th className="py-3 px-2.5 text-center">Tx. Aprov.</th>
                     <th className="py-3 px-2.5 text-center">Tx. Repr.</th>
                     <th className="py-3 px-3 text-right">Tx. Aband.</th>
@@ -3006,6 +4152,7 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
                       <td className="py-3 px-4">
                         <div className="font-bold">{s.institution.name}</div>
                         <div className="text-[11px] text-[#4b6755]">
+                          {isProvincial ? `${s.institution.municipality} · ` : ''}
                           {s.classesCount} turma(s) · Dir.: {s.institution.directorName}
                         </div>
                       </td>
@@ -3028,6 +4175,9 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
                       <td className="py-3 px-2.5 text-center font-semibold text-amber-700">
                         {s.transferidos}
                       </td>
+                      <td className="py-3 px-2.5 text-center font-bold">
+                        {s.mediaMfd !== null ? s.mediaMfd.toFixed(1) : '--'}
+                      </td>
                       <td className="py-3 px-2.5 text-center font-extrabold text-[#067836]">
                         {formatPercentPT(s.metrics.Taxa_Aprovacao)}
                       </td>
@@ -3040,13 +4190,20 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
                     </tr>
                   ))}
                   <tr className="bg-[#eaf6ee] font-extrabold text-[#055827] border-t-2 border-[#cde6d5]">
-                    <td className="py-3 px-4">CONSOLIDADO DO MUNICÍPIO</td>
+                    <td className="py-3 px-4">
+                      {isProvincial ? 'CONSOLIDADO DA PROVÍNCIA' : 'CONSOLIDADO DO MUNICÍPIO'}
+                    </td>
                     <td className="py-3 px-2.5 text-center">{municipalTotals.matriculados}</td>
                     <td className="py-3 px-2.5 text-center">{municipalTotals.avaliados}</td>
                     <td className="py-3 px-2.5 text-center">{municipalTotals.aprovados}</td>
                     <td className="py-3 px-2.5 text-center">{municipalTotals.reprovados}</td>
                     <td className="py-3 px-2.5 text-center">{municipalTotals.desistentes}</td>
                     <td className="py-3 px-2.5 text-center">{municipalTotals.transferidos}</td>
+                    <td className="py-3 px-2.5 text-center">
+                      {municipalTotals.mediaMfdGeral !== null
+                        ? municipalTotals.mediaMfdGeral.toFixed(1)
+                        : '--'}
+                    </td>
                     <td className="py-3 px-2.5 text-center">
                       {formatPercentPT(municipalTotals.metrics.Taxa_Aprovacao)}
                     </td>
@@ -3062,28 +4219,97 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
             </div>
           </div>
 
+          {/* Aproveitamento e Rendimento Escolar por Classe */}
+          <div className="bg-white rounded-2xl border border-[#dce7df] shadow-[0_2px_10px_rgba(2,44,22,0.04)] overflow-hidden">
+            <div className="bg-gradient-to-r from-[#067836] to-[#149a45] text-white px-5 py-3 flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wider">
+                Aproveitamento &amp; Rendimento Escolar por Classe ({gradeEnrollmentStats.length})
+              </span>
+              <span className="text-[11px] text-white/85">
+                {PERFORMANCE_PERIOD_LABELS[selectedPeriod].label}
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse min-w-[920px]">
+                <thead>
+                  <tr className="bg-[#f7fbf8] text-[#4b6755] uppercase font-bold border-b border-[#dce7df]">
+                    <th className="py-3 px-4">Classe</th>
+                    <th className="py-3 px-2.5 text-center">Turmas (M/F)</th>
+                    <th className="py-3 px-2.5 text-center">Matric.</th>
+                    <th className="py-3 px-2.5 text-center">Aval.</th>
+                    <th className="py-3 px-2.5 text-center">Aprov.</th>
+                    <th className="py-3 px-2.5 text-center">Repr.</th>
+                    <th className="py-3 px-2.5 text-center">Desist. / Transf.</th>
+                    <th className="py-3 px-2.5 text-center">Média (val.)</th>
+                    <th className="py-3 px-2.5 text-center">Tx. Aprov.</th>
+                    <th className="py-3 px-3 text-right">Tx. Aband.</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#eaf2ec] text-[#064e26] tabular-nums">
+                  {gradeEnrollmentStats.map((g) => {
+                    const txAprov = g.avaliados > 0 ? (g.aprovados / g.avaliados) * 100 : 0;
+                    const txAband = g.total > 0 ? (g.desistentes / g.total) * 100 : 0;
+                    return (
+                      <tr key={g.gradeLevel} className="hover:bg-[#f7fbf8]">
+                        <td className="py-3 px-4 font-bold">{g.gradeLevel}</td>
+                        <td className="py-3 px-2.5 text-center">
+                          <span className="font-bold">{g.classesCount}</span>{' '}
+                          <span className="text-[11px] text-[#4b6755]">
+                            ({g.male}/{g.female})
+                          </span>
+                        </td>
+                        <td className="py-3 px-2.5 text-center font-bold">{g.total}</td>
+                        <td className="py-3 px-2.5 text-center">{g.avaliados}</td>
+                        <td className="py-3 px-2.5 text-center font-bold text-[#055827]">
+                          {g.aprovados}
+                        </td>
+                        <td className="py-3 px-2.5 text-center font-bold text-red-600">
+                          {g.reprovados}
+                        </td>
+                        <td className="py-3 px-2.5 text-center text-[#4b6755]">
+                          {g.desistentes} / {g.transferidos}
+                        </td>
+                        <td className="py-3 px-2.5 text-center font-bold">
+                          {g.mediaMfd !== null ? g.mediaMfd.toFixed(1) : '--'}
+                        </td>
+                        <td className="py-3 px-2.5 text-center font-extrabold text-[#067836]">
+                          {formatPercentPT(txAprov)}
+                        </td>
+                        <td className="py-3 px-3 text-right font-bold text-slate-700">
+                          {formatPercentPT(txAband)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
           {/* Aproveitamento Detalhado por Classe e Turma (com consulta de Pauta Geral) */}
           <div className="bg-white rounded-2xl border border-[#dce7df] shadow-[0_2px_10px_rgba(2,44,22,0.04)] overflow-hidden">
             <div className="bg-gradient-to-r from-[#067836] to-[#149a45] text-white px-5 py-3 flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider">
-                Aproveitamento por Turma &amp; Consulta de Pauta Geral (
+                Aproveitamento por Turma (M / F) &amp; Consulta de Pauta Geral (
                 {filteredClassPerformances.length})
               </span>
               <span className="text-[11px] text-white/85">Supervisão Pedagógica</span>
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse min-w-[900px]">
+              <table className="w-full text-left text-xs border-collapse min-w-[940px]">
                 <thead>
                   <tr className="bg-[#f7fbf8] text-[#4b6755] uppercase font-bold border-b border-[#dce7df]">
                     <th className="py-3 px-4">Escola</th>
                     <th className="py-3 px-4">Classe / Turma</th>
-                    <th className="py-3 px-2.5 text-center">Matric.</th>
+                    <th className="py-3 px-2.5 text-center">Matric. (M/F)</th>
                     <th className="py-3 px-2.5 text-center">Aval.</th>
                     <th className="py-3 px-2.5 text-center">Aprov.</th>
                     <th className="py-3 px-2.5 text-center">Repr.</th>
                     <th className="py-3 px-2.5 text-center">Desist.</th>
                     <th className="py-3 px-2.5 text-center">Transf.</th>
+                    <th className="py-3 px-2.5 text-center">Média</th>
                     <th className="py-3 px-2.5 text-center">Tx. Aprov.</th>
                     <th className="py-3 px-4 text-right">Pauta</th>
                   </tr>
@@ -3091,7 +4317,14 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
                 <tbody className="divide-y divide-[#eaf2ec] text-[#064e26] tabular-nums">
                   {filteredClassPerformances.map((item) => (
                     <tr key={item.classRoom.id} className="hover:bg-[#f7fbf8]">
-                      <td className="py-3 px-4 font-semibold">{item.institution.acronym}</td>
+                      <td className="py-3 px-4">
+                        <div className="font-semibold">{item.institution.acronym}</div>
+                        {isProvincial && (
+                          <div className="text-[11px] text-[#4b6755]">
+                            {item.institution.municipality}
+                          </div>
+                        )}
+                      </td>
                       <td className="py-3 px-4">
                         <div className="font-bold">
                           {item.classRoom.gradeLevel} — {item.classRoom.name}
@@ -3113,6 +4346,9 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
                       </td>
                       <td className="py-3 px-2.5 text-center text-amber-700">
                         {item.transferidos}
+                      </td>
+                      <td className="py-3 px-2.5 text-center font-bold">
+                        {item.mediaMfd !== null ? item.mediaMfd.toFixed(1) : '--'}
                       </td>
                       <td className="py-3 px-2.5 text-center font-extrabold text-[#067836]">
                         {formatPercentPT(item.metrics.Taxa_Aprovacao)}
@@ -3301,8 +4537,8 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
               <div className="flex items-center gap-2">
                 <Layers className="w-4 h-4" />
                 <span className="text-xs font-bold">
-                  Consulta Municipal · Pauta Geral — {activePautaData.inst.name} (
-                  {activePautaData.cls.name})
+                  {isProvincial ? 'Consulta Provincial' : 'Consulta Municipal'} · Pauta Geral —{' '}
+                  {activePautaData.inst.name} ({activePautaData.cls.name})
                 </span>
               </div>
 
@@ -3360,3 +4596,5 @@ export const MunicipalDirectorDashboard: React.FC<MunicipalDirectorDashboardProp
     </div>
   );
 };
+
+export const ProvincialDirectorDashboard = MunicipalDirectorDashboard;

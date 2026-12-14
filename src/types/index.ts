@@ -254,7 +254,8 @@ export interface SchoolUser {
     | 'director_geral'
     | 'subdirector_pedagogico'
     | 'secretario_geral'
-    | 'director_municipal';
+    | 'director_municipal'
+    | 'director_provincial';
   municipality?: string;
   province?: string;
   identityCardNumber?: string;
@@ -304,6 +305,7 @@ export interface InstitutionSubscription {
 
 export type UserRole =
   | 'super_admin'
+  | 'director_provincial'
   | 'director_municipal'
   | 'admin_institucional'
   | 'director_geral'
@@ -322,7 +324,7 @@ export interface UserProfile {
   email: string;
   fullName: string;
   role: UserRole;
-  institutionId?: string; // null for super_admin and director_municipal
+  institutionId?: string; // null for super_admin, director_municipal and director_provincial
   institutionName?: string;
   municipality?: string;
   province?: string;
@@ -723,6 +725,7 @@ export interface DigitalArchiveDocument {
 
 export type AnnouncementChannel =
   | 'super_to_schools'
+  | 'provincial_to_schools'
   | 'municipal_to_schools'
   | 'school_to_members';
 
@@ -755,6 +758,7 @@ export interface Announcement {
   senderRole: UserRole;
   senderRoleLabel: string;
   senderEmail?: string;
+  province?: string;
   municipality?: string;
   institutionId?: string;
   institutionName?: string;

@@ -127,6 +127,20 @@ export const AuthPage: React.FC<AuthPageProps> = ({
       return;
     }
 
+    if (role === 'director_provincial') {
+      const province = account.province || 'Luanda';
+      const profile: UserProfile = {
+        id: `usr-prov-${cleanEmail.replace(/[^a-z0-9]/g, '_')}`,
+        fullName: account.fullName,
+        email: cleanEmail,
+        role: 'director_provincial',
+        province,
+        institutionName: `Direcção Provincial da Educação de ${province}`
+      };
+      await onLogin(profile, null);
+      return;
+    }
+
     if (role === 'director_municipal') {
       const municipality = account.municipality || 'Kilamba Kiaxi';
       const province = account.province || 'Luanda';

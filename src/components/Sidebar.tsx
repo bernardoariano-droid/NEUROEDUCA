@@ -74,6 +74,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     currentUser?.role === 'super_admin' || activeRole === 'super_admin';
   const isMunicipalDirectorMode =
     currentUser?.role === 'director_municipal' || activeRole === 'director_municipal';
+  const isProvincialDirectorMode =
+    currentUser?.role === 'director_provincial' || activeRole === 'director_provincial';
   const isProfessorMode =
     currentUser?.role === 'professor' ||
     currentUser?.role === 'director_turma' ||
@@ -290,6 +292,66 @@ export const Sidebar: React.FC<SidebarProps> = ({
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <Megaphone className={iconClass(currentTab === 'municipal_communications')} />
+                  <span className="truncate">Comunicados</span>
+                </div>
+                {unreadAnnouncementsCount > 0 && (
+                  <span className="ml-auto px-1.5 py-0.5 text-[10px] font-extrabold rounded-full bg-red-500 text-white tabular-nums">
+                    {unreadAnnouncementsCount}
+                  </span>
+                )}
+              </button>
+            </>
+          ) : isProvincialDirectorMode ? (
+            <>
+              <SectionLabel title="Direcção Provincial" />
+              <button
+                onClick={() => handleTabClick('provincial_dashboard')}
+                className={navItemClass(currentTab === 'provincial_dashboard')}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <LayoutDashboard className={iconClass(currentTab === 'provincial_dashboard')} />
+                  <span className="truncate">Painel Provincial</span>
+                </div>
+              </button>
+
+              <button
+                onClick={() => handleTabClick('provincial_schools')}
+                className={navItemClass(currentTab === 'provincial_schools')}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <Building2 className={iconClass(currentTab === 'provincial_schools')} />
+                  <span className="truncate">Escolas &amp; Directores</span>
+                </div>
+              </button>
+
+              <SectionLabel title="Estatísticas &amp; Rendimento" />
+              <button
+                onClick={() => handleTabClick('provincial_enrollment')}
+                className={navItemClass(currentTab === 'provincial_enrollment')}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <Users className={iconClass(currentTab === 'provincial_enrollment')} />
+                  <span className="truncate">Alunos &amp; Matrículas</span>
+                </div>
+              </button>
+
+              <button
+                onClick={() => handleTabClick('provincial_performance')}
+                className={navItemClass(currentTab === 'provincial_performance')}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <BarChart3 className={iconClass(currentTab === 'provincial_performance')} />
+                  <span className="truncate">Aproveitamento</span>
+                </div>
+              </button>
+
+              <SectionLabel title="Comunicação Oficial" />
+              <button
+                onClick={() => handleTabClick('provincial_communications')}
+                className={navItemClass(currentTab === 'provincial_communications')}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <Megaphone className={iconClass(currentTab === 'provincial_communications')} />
                   <span className="truncate">Comunicados</span>
                 </div>
                 {unreadAnnouncementsCount > 0 && (

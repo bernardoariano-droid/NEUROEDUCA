@@ -74,6 +74,7 @@ interface HeaderProps {
 
 const ROLE_DISPLAY_NAMES: Record<string, string> = {
   super_admin: 'Super Admin SaaS',
+  director_provincial: 'Director Provincial',
   director_municipal: 'Director Municipal',
   director_geral: 'Administrador',
   admin_institucional: 'Administrador',
@@ -126,8 +127,14 @@ export const Header: React.FC<HeaderProps> = ({
     currentUser?.role === 'professor' || currentUser?.role === 'director_turma';
   const isSuperAdmin = currentUser?.role === 'super_admin';
   const isMunicipalDirector = currentUser?.role === 'director_municipal';
+  const isProvincialDirector = currentUser?.role === 'director_provincial';
   const isDirectorLevel =
-    !isStudentOrGuardian && !isTreasurer && !isProfessor && !isSuperAdmin && !isMunicipalDirector;
+    !isStudentOrGuardian &&
+    !isTreasurer &&
+    !isProfessor &&
+    !isSuperAdmin &&
+    !isMunicipalDirector &&
+    !isProvincialDirector;
 
   const matchedStudentIds = isStudentOrGuardian
     ? resolveAuthorizedStudentsForUser(
@@ -210,12 +217,16 @@ export const Header: React.FC<HeaderProps> = ({
 
   const institutionTitle = isSuperAdmin
     ? 'NEUROEDUCA SaaS'
+    : isProvincialDirector
+    ? `Direcção Provincial de ${currentUser?.province || 'Educação'}`
     : isMunicipalDirector
     ? `Direcção Municipal de ${currentUser?.municipality || 'Educação'}`
     : currentInstitution?.name || 'Instituição de Ensino';
 
   const institutionSubtitle = isSuperAdmin
     ? 'Painel de Administração Multi-institucional'
+    : isProvincialDirector
+    ? 'Supervisão Provincial · República de Angola'
     : isMunicipalDirector
     ? `Supervisão Municipal · ${currentUser?.province || 'Angola'}`
     : currentInstitution?.municipality && currentInstitution?.province
@@ -224,9 +235,21 @@ export const Header: React.FC<HeaderProps> = ({
     ? `Município de ${currentInstitution.municipality}`
     : `${currentInstitution?.province || 'Angola'} · República de Angola`;
 
-  const formattedAcademicYear = academicYear.includes('/')
-    ? academicYear.replace('/', ' / ')
-    : academicYear;
+  const formattedAcademicYear =
+    academicYear === 'todos'
+      ? 'Todos os Anos'
+      : academicYear.includes('/')
+      ? academicYear.replace('/', ' / ')
+      : academicYear;
+
+  const isTerritoryDirector = isProvincialDirector || isMunicipalDirector;
+  const selectedHeaderYearEntry = availableAcademicYears.find((e) => e.year === academicYear);
+  const isHistoricalHeaderYear = Boolean(
+    (activeInstitutionYear && academicYear !== activeInstitutionYear) ||
+      (isTerritoryDirector &&
+        academicYear !== 'todos' &&
+        selectedHeaderYearEntry?.status === 'encerrado')
+  );
 
   const displayName = currentUser?.fullName || 'Administrador Escolar';
   const displayRole =
@@ -273,7 +296,8 @@ export const Header: React.FC<HeaderProps> = ({
 
             {/* Separador Vertical + Selector Multi-Ano Lectivo */}
             <div className="hidden md:flex items-center gap-3 pl-3 border-l border-slate-200 shrink-0 relative">
-              {onChangeAcademicYear && (availableAcademicYears.length > 0 || isDirectorLevel) ? (
+              {onChangeAcademicYear &&
+              (availableAcademicYears.length > 0 || isDirectorLevel || isTerritoryDirector) ? (
                 <>
                   <button
                     type="button"
@@ -283,13 +307,13 @@ export const Header: React.FC<HeaderProps> = ({
                       setShowUserMenu(false);
                     }}
                     className={`flex items-center gap-2 px-2.5 py-1.5 rounded-xl border transition cursor-pointer ${
-                      activeInstitutionYear && academicYear !== activeInstitutionYear
+                      isHistoricalHeaderYear
                         ? 'bg-amber-50 border-amber-300 hover:bg-amber-100/80'
                         : 'bg-[#f3f7f4] border-[#dce7df] hover:bg-[#eaf6ee]'
                     }`}
                     title="Alternar Ano Lectivo em Consulta"
                   >
-                    {activeInstitutionYear && academicYear !== activeInstitutionYear ? (
+                    {isHistoricalHeaderYear ? (
                       <History className="w-4 h-4 text-amber-700 shrink-0" />
                     ) : (
                       <Calendar className="w-4 h-4 text-[#067836] shrink-0" />
@@ -297,13 +321,13 @@ export const Header: React.FC<HeaderProps> = ({
                     <div className="text-left">
                       <span
                         className={`text-[10px] font-semibold block leading-none ${
-                          activeInstitutionYear && academicYear !== activeInstitutionYear
-                            ? 'text-amber-700'
-                            : 'text-slate-500'
+                          isHistoricalHeaderYear ? 'text-amber-700' : 'text-slate-500'
                         }`}
                       >
-                        {activeInstitutionYear && academicYear !== activeInstitutionYear
+                        {isHistoricalHeaderYear
                           ? 'Histórico'
+                          : isTerritoryDirector && academicYear === 'todos'
+                          ? 'Anos Lectivos'
                           : 'Ano Lectivo'}
                       </span>
                       <span className="font-display text-xs font-extrabold text-slate-900 tabular-nums mt-0.5 block">
@@ -326,6 +350,25 @@ export const Header: React.FC<HeaderProps> = ({
                         </button>
                       </div>
                       <div className="p-2 max-h-64 overflow-y-auto space-y-1">
+                        {isTerritoryDirector && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onChangeAcademicYear('todos');
+                              setShowYearMenu(false);
+                            }}
+                            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-left transition cursor-pointer ${
+                              academicYear === 'todos'
+                                ? 'bg-[#eaf6ee] text-[#055827] font-extrabold border border-[#cde6d5]'
+                                : 'hover:bg-slate-50 text-slate-700 font-semibold border border-transparent'
+                            }`}
+                          >
+                            <span>Todos os Anos Lectivos</span>
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#f3f7f4] text-[#055827] border border-[#cde6d5] tabular-nums">
+                              {availableAcademicYears.length} ano(s)
+                            </span>
+                          </button>
+                        )}
                         {availableAcademicYears.map((entry) => {
                           const isSelected = entry.year === academicYear;
                           const isAct = entry.year === activeInstitutionYear || entry.status === 'activo';
@@ -536,6 +579,8 @@ export const Header: React.FC<HeaderProps> = ({
                               onNavigateTab(
                                 isSuperAdmin
                                   ? 'super_communications'
+                                  : isProvincialDirector
+                                  ? 'provincial_communications'
                                   : isMunicipalDirector
                                   ? 'municipal_communications'
                                   : 'communications'
@@ -558,6 +603,8 @@ export const Header: React.FC<HeaderProps> = ({
                           onNavigateTab(
                             isSuperAdmin
                               ? 'super_communications'
+                              : isProvincialDirector
+                              ? 'provincial_communications'
                               : isMunicipalDirector
                               ? 'municipal_communications'
                               : 'communications'
@@ -641,7 +688,7 @@ export const Header: React.FC<HeaderProps> = ({
                       </div>
                     )}
 
-                    {onChangeAcademicYear && availableAcademicYears.length > 0 && (
+                    {onChangeAcademicYear && (availableAcademicYears.length > 0 || isTerritoryDirector) && (
                       <div className="px-2 py-1.5 md:hidden">
                         <label className="text-[10px] font-bold uppercase text-slate-400 block mb-1">
                           Ano Lectivo
@@ -654,6 +701,9 @@ export const Header: React.FC<HeaderProps> = ({
                           }}
                           className="w-full bg-[#f3f7f4] text-slate-800 rounded-lg px-2.5 py-1.5 border border-[#dce7df] text-xs font-bold focus:outline-none focus:border-[#067836]"
                         >
+                          {isTerritoryDirector && (
+                            <option value="todos">Todos os Anos Lectivos</option>
+                          )}
                           {availableAcademicYears.map((entry) => (
                             <option key={entry.year} value={entry.year}>
                               {entry.year} ({entry.status === 'encerrado' ? 'Encerrado' : entry.status === 'activo' ? 'Activo' : 'Planeado'})
@@ -696,6 +746,7 @@ export const Header: React.FC<HeaderProps> = ({
                       currentUser?.role !== 'professor' &&
                       currentUser?.role !== 'director_turma' &&
                       currentUser?.role !== 'director_municipal' &&
+                      currentUser?.role !== 'director_provincial' &&
                       currentUser?.role !== 'funcionario_financeiro' &&
                       onNavigateTab && (
                         <button

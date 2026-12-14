@@ -13,7 +13,8 @@ import {
   FileSpreadsheet,
   ClipboardList,
   BarChart3,
-  PieChart
+  PieChart,
+  UserCheck
 } from 'lucide-react';
 import {
   Institution,
@@ -21,7 +22,8 @@ import {
   ClassRoom,
   Invoice,
   GradeRecord,
-  SchoolSubject
+  SchoolSubject,
+  AttendanceRecord
 } from '../../types';
 import { formatKwanza } from '../../utils/currency';
 import {
@@ -49,6 +51,7 @@ import {
   buildConsolidatedPautaRows
 } from '../Evaluation/ConsolidatedPautaView';
 import { AcademicPerformancePanel } from './AcademicPerformancePanel';
+import { MonthlyAttendanceReportPanel } from './MonthlyAttendanceReportPanel';
 
 interface ReportsDashboardProps {
   currentInstitution: Institution | null;
@@ -57,12 +60,13 @@ interface ReportsDashboardProps {
   classes: ClassRoom[];
   invoices: Invoice[];
   grades: GradeRecord[];
+  attendanceRecords?: AttendanceRecord[];
   academicYear?: string;
   customSubjects?: SchoolSubject[];
   onNavigateTab?: (tab: string) => void;
 }
 
-type ReportSubTab = 'performance' | 'overview' | 'pauta';
+type ReportSubTab = 'performance' | 'attendance' | 'overview' | 'pauta';
 
 export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
   currentInstitution,
@@ -70,6 +74,7 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
   classes,
   invoices,
   grades,
+  attendanceRecords = [],
   academicYear,
   customSubjects,
   onNavigateTab
@@ -133,6 +138,47 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
   const [selectedPeriod, setSelectedPeriod] = useState<ConsolidatedPautaPeriod>('anual');
   const pautaReportRef = useRef<HTMLDivElement>(null);
   const summaryReportRef = useRef<HTMLDivElement>(null);
+  const attendanceReportRef = useRef<HTMLDivElement>(null);
+
+  const relevantAttendance = useMemo(
+    () =>
+      isGlobal
+        ? attendanceRecords
+        : attendanceRecords.filter(
+            (a) => !a.institutionId || a.institutionId === currentInstitution?.id
+          ),
+    [isGlobal, attendanceRecords, currentInstitution?.id]
+  );
+
+  const overviewMonthlyAttendance = useMemo(() => {
+    const MONTHS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+    const map = new Map<
+      string,
+      { key: string; label: string; total: number; assiduos: number; justified: number; unjustified: number }
+    >();
+    relevantAttendance.forEach((rec) => {
+      const m = /^(\d{4})-(\d{2})/.exec((rec.date || '').trim());
+      if (!m) return;
+      const key = `${m[1]}-${m[2]}`;
+      const mIdx = Number(m[2]) - 1;
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          label: `${MONTHS[mIdx] || m[2]}/${m[1].slice(-2)}`,
+          total: 0,
+          assiduos: 0,
+          justified: 0,
+          unjustified: 0
+        });
+      }
+      const b = map.get(key)!;
+      b.total += 1;
+      if (rec.status === 'presente' || rec.status === 'atraso') b.assiduos += 1;
+      else if (rec.status === 'falta_justificada') b.justified += 1;
+      else if (rec.status === 'falta_injustificada') b.unjustified += 1;
+    });
+    return Array.from(map.values()).sort((a, b) => a.key.localeCompare(b.key)).slice(-6);
+  }, [relevantAttendance]);
 
   const selectedClass = useMemo(
     () => relevantClasses.find((c) => c.id === selectedClassId) || relevantClasses[0],
@@ -304,21 +350,31 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
         {activeSubTab !== 'performance' && (
           <DocumentExportBar
             targetRef={
-              activeSubTab === 'pauta' && hasConsolidatedPauta ? pautaReportRef : summaryReportRef
+              activeSubTab === 'pauta' && hasConsolidatedPauta
+                ? pautaReportRef
+                : activeSubTab === 'attendance'
+                ? attendanceReportRef
+                : summaryReportRef
             }
             filename={
               activeSubTab === 'pauta' && hasConsolidatedPauta && selectedClass
                 ? `PautaGeral_${selectedClass.code}`
+                : activeSubTab === 'attendance'
+                ? 'Relatorio_Mensal_Assiduidade_NEUROEDUCA'
                 : 'Relatorio_Estatistico_NEUROEDUCA'
             }
             documentTitle={
               activeSubTab === 'pauta' && hasConsolidatedPauta && selectedClass
                 ? `Pauta Geral - ${selectedClass.name}`
+                : activeSubTab === 'attendance'
+                ? 'Relatório Mensal de Assiduidade e Faltas Justificadas'
                 : 'Relatório Estatístico Escolar'
             }
             defaultFormat="A4"
             defaultOrientation={
-              activeSubTab === 'pauta' && hasConsolidatedPauta ? 'landscape' : 'portrait'
+              (activeSubTab === 'pauta' && hasConsolidatedPauta) || activeSubTab === 'attendance'
+                ? 'landscape'
+                : 'portrait'
             }
           />
         )}
@@ -337,6 +393,19 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
         >
           <BarChart3 className="w-4 h-4" />
           <span>Aproveitamento Escolar (Trimestral / Anual)</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('attendance')}
+          className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+            activeSubTab === 'attendance'
+              ? 'bg-gradient-to-r from-[#067836] to-[#149a45] text-white border-transparent shadow-sm'
+              : 'bg-white text-[#064e26] border-[#cde6d5] hover:bg-[#f3f8f5]'
+          }`}
+        >
+          <UserCheck className="w-4 h-4" />
+          <span>Assiduidade &amp; Faltas Mensais</span>
         </button>
 
         <button
@@ -377,6 +446,18 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
           grades={relevantGrades}
           academicYear={academicYear}
           customSubjects={customSubjects}
+        />
+      )}
+
+      {/* ABA 2: GRÁFICOS ESTATÍSTICOS MENSAIS DE ASSIDUIDADE E FALTAS JUSTIFICADAS */}
+      {activeSubTab === 'attendance' && (
+        <MonthlyAttendanceReportPanel
+          currentInstitution={currentInstitution}
+          classes={relevantClasses}
+          attendanceRecords={relevantAttendance}
+          academicYear={academicYear}
+          onNavigateTab={onNavigateTab}
+          reportRef={attendanceReportRef}
         />
       )}
 
@@ -557,6 +638,66 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
                     Express.
                   </div>
                 </div>
+              </div>
+            </div>
+
+            {/* Pré-visualização de Assiduidade Mensal & Faltas Justificadas */}
+            <div className="bg-white rounded-2xl border border-[#dce7df] shadow-[0_2px_10px_rgba(2,44,22,0.04)] overflow-hidden">
+              <div className="px-5 py-3 border-b border-[#dce7df] bg-[#f7fbf8] flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <UserCheck className="w-4 h-4 text-[#067836]" />
+                  <h3 className="font-bold text-sm text-[#064e26]">
+                    Síntese Mensal de Assiduidade e Faltas Justificadas
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveSubTab('attendance')}
+                  className="text-xs font-bold text-[#067836] hover:underline cursor-pointer print:hidden"
+                >
+                  Abrir Gráficos Mensais Completos →
+                </button>
+              </div>
+              <div className="p-5">
+                {overviewMonthlyAttendance.length === 0 ? (
+                  <p className="text-xs text-[#4b6755]">
+                    Sem registos diários de frequência lançados neste ano lectivo.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
+                    {overviewMonthlyAttendance.map((m) => {
+                      const assidPct = m.total > 0 ? Math.round((m.assiduos / m.total) * 100) : 0;
+                      const justPct = m.total > 0 ? Math.round((m.justified / m.total) * 100) : 0;
+                      return (
+                        <div
+                          key={m.key}
+                          className="p-3 rounded-xl bg-[#f7fbf8] border border-[#dce7df] space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between text-xs font-extrabold text-[#064e26]">
+                            <span>{m.label}</span>
+                            <span className="tabular-nums text-[#067836]">{assidPct}%</span>
+                          </div>
+                          <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden flex">
+                            <div
+                              className="bg-[#16a34a] h-full"
+                              style={{ width: `${assidPct}%` }}
+                              title={`Assiduidade: ${assidPct}%`}
+                            />
+                            <div
+                              className="bg-amber-500 h-full"
+                              style={{ width: `${justPct}%` }}
+                              title={`Faltas Justificadas: ${justPct}%`}
+                            />
+                          </div>
+                          <div className="text-[10.5px] text-[#4b6755] tabular-nums flex justify-between">
+                            <span>Assíd.: {m.assiduos}</span>
+                            <span className="text-amber-700 font-semibold">Just.: {m.justified}</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
           </div>

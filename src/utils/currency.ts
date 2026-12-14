@@ -59,25 +59,6 @@ export function generateMulticaixaReference(seed: string | number): string {
 }
 
 /**
- * Províncias Oficiais de Angola
+ * Províncias Oficiais de Angola (21 Províncias - Lei n.º 14/24)
  */
-export const ANGOLA_PROVINCES = [
-  'Bengo',
-  'Benguela',
-  'Bié',
-  'Cabinda',
-  'Cuando Cubango',
-  'Cuanza Norte',
-  'Cuanza Sul',
-  'Cunene',
-  'Huambo',
-  'Huíla',
-  'Luanda',
-  'Lunda Norte',
-  'Lunda Sul',
-  'Malanje',
-  'Moxico',
-  'Namibe',
-  'Uíge',
-  'Zaire'
-];
+export { ANGOLA_PROVINCES } from '../data/angolaDivisaoAdministrativa';

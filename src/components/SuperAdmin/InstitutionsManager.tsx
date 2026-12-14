@@ -47,6 +47,12 @@ import {
 } from '../../types';
 import { ANGOLA_EDUCATION_SUBSYSTEMS } from '../../data/angolaCurriculum';
 import { ANGOLA_PROVINCES } from '../../utils/currency';
+import {
+  ANGOLA_PROVINCES_COUNT,
+  ANGOLA_MUNICIPALITIES_COUNT,
+  getMunicipalitiesByProvince,
+  getProvinceOptionsWithLegacy
+} from '../../data/angolaDivisaoAdministrativa';
 
 interface InstitutionsManagerProps {
   institutions: Institution[];
@@ -368,8 +374,12 @@ export const InstitutionsManager: React.FC<InstitutionsManagerProps> = ({
         <div className="bg-white rounded-2xl border border-[#dce7df] p-4 shadow-[0_2px_10px_rgba(2,44,22,0.04)] flex items-center justify-between gap-3">
           <div>
             <p className="text-xs font-medium text-[#4b6755]">Cobertura Nacional</p>
-            <div className="text-2xl font-extrabold tracking-tight text-[#064e26] tabular-nums mt-1">18 Províncias</div>
-            <p className="text-[11px] text-[#055827] font-medium mt-1">República de Angola</p>
+            <div className="text-2xl font-extrabold tracking-tight text-[#064e26] tabular-nums mt-1">
+              {ANGOLA_PROVINCES_COUNT} Províncias
+            </div>
+            <p className="text-[11px] text-[#055827] font-medium mt-1 tabular-nums">
+              {ANGOLA_MUNICIPALITIES_COUNT} Municípios · Lei 14/24
+            </p>
           </div>
           <div className="w-11 h-11 rounded-full bg-[#7c3aed] text-white flex items-center justify-center shrink-0 shadow-sm">
             <ShieldCheck className="w-5 h-5" />
@@ -656,10 +666,17 @@ export const InstitutionsManager: React.FC<InstitutionsManagerProps> = ({
                     </label>
                     <select
                       value={formProvince}
-                      onChange={(e) => setFormProvince(e.target.value)}
+                      onChange={(e) => {
+                        const nextProv = e.target.value;
+                        setFormProvince(nextProv);
+                        const nextMuns = getMunicipalitiesByProvince(nextProv);
+                        if (nextMuns.length > 0 && !nextMuns.includes(formMunicipality)) {
+                          setFormMunicipality(nextMuns[0]);
+                        }
+                      }}
                       className="w-full bg-[#f7fbf8] text-[#064e26] font-medium rounded-xl px-3 py-2 border border-[#cde6d5] focus:border-[#067836] focus:ring-2 focus:ring-[#16a34a]/15 focus:outline-none"
                     >
-                      {ANGOLA_PROVINCES.map((prov) => (
+                      {getProvinceOptionsWithLegacy(formProvince).map((prov) => (
                         <option key={prov} value={prov}>
                           {prov}
                         </option>
@@ -673,11 +690,17 @@ export const InstitutionsManager: React.FC<InstitutionsManagerProps> = ({
                     </label>
                     <input
                       type="text"
+                      list="inst-municipalities-list"
                       value={formMunicipality}
                       onChange={(e) => setFormMunicipality(e.target.value)}
-                      placeholder="Ex: Kilamba Kiaxi"
+                      placeholder="Seleccionar ou escrever município..."
                       className="w-full bg-[#f7fbf8] text-[#064e26] font-medium rounded-xl px-3 py-2 border border-[#cde6d5] focus:border-[#067836] focus:ring-2 focus:ring-[#16a34a]/15 focus:outline-none"
                     />
+                    <datalist id="inst-municipalities-list">
+                      {getMunicipalitiesByProvince(formProvince).map((mun) => (
+                        <option key={mun} value={mun} />
+                      ))}
+                    </datalist>
                   </div>
 
                   <div>

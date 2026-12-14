@@ -44,7 +44,11 @@ import {
   Teacher,
   DigitalArchiveDocument
 } from '../../types';
-import { ANGOLA_PROVINCES, formatAngolaDate } from '../../utils/currency';
+import { formatAngolaDate } from '../../utils/currency';
+import {
+  getMunicipalitiesByProvince,
+  getProvinceOptionsWithLegacy
+} from '../../data/angolaDivisaoAdministrativa';
 import { isExamAndRecourseEligible } from '../../utils/evaluationEngine';
 import {
   FunctionalDropdownFilter,
@@ -1586,7 +1590,7 @@ export const StudentsManager: React.FC<StudentsManagerProps> = ({
                     onChange={(e) => setFormProvince(e.target.value)}
                     className="w-full bg-slate-50 text-slate-800 rounded-lg px-3 py-2 border border-slate-300"
                   >
-                    {ANGOLA_PROVINCES.map((p) => (
+                    {getProvinceOptionsWithLegacy(formProvince).map((p) => (
                       <option key={p} value={p}>
                         {p}
                       </option>
@@ -1598,11 +1602,17 @@ export const StudentsManager: React.FC<StudentsManagerProps> = ({
                   <label className="font-semibold text-slate-700 block mb-1">Município de Nascimento</label>
                   <input
                     type="text"
+                    list="student-birth-municipalities"
                     placeholder="Ex: Kilamba Kiaxi"
                     value={formMunicipality}
                     onChange={(e) => setFormMunicipality(e.target.value)}
                     className="w-full bg-slate-50 text-slate-800 rounded-lg px-3 py-2 border border-slate-300"
                   />
+                  <datalist id="student-birth-municipalities">
+                    {getMunicipalitiesByProvince(formProvince).map((mun) => (
+                      <option key={mun} value={mun} />
+                    ))}
+                  </datalist>
                 </div>
 
                 <div>

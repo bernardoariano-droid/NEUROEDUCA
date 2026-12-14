@@ -25,6 +25,10 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { Institution, SchoolUser, StoredCredential, UserRole } from '../../types';
+import {
+  getAllAngolaMunicipalities,
+  getProvinceOptionsWithLegacy
+} from '../../data/angolaDivisaoAdministrativa';
 
 interface SuperUsersManagerProps {
   institutions: Institution[];
@@ -85,28 +89,23 @@ export const SuperUsersManager: React.FC<SuperUsersManagerProps> = ({
         map.set(inst.municipality.trim(), inst.province || 'Angola');
       }
     });
-    const defaults: Array<[string, string]> = [
-      ['Kilamba Kiaxi', 'Luanda'],
-      ['Luanda', 'Luanda'],
-      ['Talatona', 'Luanda'],
-      ['Viana', 'Luanda'],
-      ['Cazenga', 'Luanda'],
-      ['Belas', 'Luanda'],
-      ['Lobito', 'Benguela'],
-      ['Benguela', 'Benguela'],
-      ['Lubango', 'Huíla'],
-      ['Huambo', 'Huambo']
-    ];
-    defaults.forEach(([mun, prov]) => {
-      if (!map.has(mun)) map.set(mun, prov);
+    getAllAngolaMunicipalities().forEach(({ municipality, province }) => {
+      if (!map.has(municipality)) {
+        map.set(municipality, province);
+      }
     });
-    return Array.from(map.entries()).map(([municipality, province]) => ({
-      municipality,
-      province,
-      schoolsCount: institutions.filter(
-        (i) => i.municipality.trim().toLowerCase() === municipality.toLowerCase()
-      ).length
-    }));
+    return Array.from(map.entries())
+      .map(([municipality, province]) => ({
+        municipality,
+        province,
+        schoolsCount: institutions.filter(
+          (i) => i.municipality.trim().toLowerCase() === municipality.toLowerCase()
+        ).length
+      }))
+      .sort((a, b) => {
+        if (b.schoolsCount !== a.schoolsCount) return b.schoolsCount - a.schoolsCount;
+        return a.municipality.localeCompare(b.municipality, 'pt');
+      });
   }, [institutions]);
 
   useEffect(() => {
@@ -693,6 +692,35 @@ export const SuperUsersManager: React.FC<SuperUsersManagerProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>
                       <label className="font-bold text-[#064e26] block mb-1">
+                        Província
+                      </label>
+                      <select
+                        value={formProvince}
+                        onChange={(e) => {
+                          const nextProv = e.target.value;
+                          setFormProvince(nextProv);
+                          const provMuns = availableMunicipalities.filter(
+                            (m) => m.province.toLowerCase() === nextProv.toLowerCase()
+                          );
+                          if (
+                            provMuns.length > 0 &&
+                            !provMuns.some((m) => m.municipality === formMunicipality)
+                          ) {
+                            setFormMunicipality(provMuns[0].municipality);
+                          }
+                        }}
+                        className="w-full bg-white text-[#064e26] rounded-xl px-3 py-2 border border-[#cde6d5] font-semibold focus:border-[#067836] focus:ring-2 focus:ring-[#16a34a]/15 focus:outline-none"
+                      >
+                        {getProvinceOptionsWithLegacy(formProvince).map((prov) => (
+                          <option key={prov} value={prov}>
+                            {prov}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="font-bold text-[#064e26] block mb-1">
                         Município de Jurisdição *
                       </label>
                       <select
@@ -705,24 +733,23 @@ export const SuperUsersManager: React.FC<SuperUsersManagerProps> = ({
                         }}
                         className="w-full bg-white text-[#064e26] rounded-xl px-3 py-2 border border-[#cde6d5] font-semibold focus:border-[#067836] focus:ring-2 focus:ring-[#16a34a]/15 focus:outline-none"
                       >
-                        {availableMunicipalities.map((m) => (
-                          <option key={m.municipality} value={m.municipality}>
-                            {m.municipality} ({m.schoolsCount} escola{m.schoolsCount === 1 ? '' : 's'})
-                          </option>
-                        ))}
+                        {availableMunicipalities
+                          .filter(
+                            (m) =>
+                              !formProvince ||
+                              m.province.toLowerCase() === formProvince.toLowerCase() ||
+                              m.municipality === formMunicipality
+                          )
+                          .map((m) => (
+                            <option key={`${m.province}-${m.municipality}`} value={m.municipality}>
+                              {m.municipality}
+                              {m.schoolsCount > 0
+                                ? ` (${m.schoolsCount} escola${m.schoolsCount === 1 ? '' : 's'})`
+                                : ''}
+                            </option>
+                          ))}
                         <option value="__custom__">+ Outro Município...</option>
                       </select>
-                    </div>
-
-                    <div>
-                      <label className="font-bold text-[#064e26] block mb-1">Província</label>
-                      <input
-                        type="text"
-                        value={formProvince}
-                        onChange={(e) => setFormProvince(e.target.value)}
-                        placeholder="Ex: Luanda"
-                        className="w-full bg-white text-[#064e26] rounded-xl px-3 py-2 border border-[#cde6d5] focus:border-[#067836] focus:ring-2 focus:ring-[#16a34a]/15 focus:outline-none"
-                      />
                     </div>
                   </div>
 

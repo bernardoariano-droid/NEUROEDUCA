@@ -26,7 +26,10 @@ import {
   PedagogicalRetentionLabelMode
 } from '../../types';
 import { ANGOLA_EDUCATION_SUBSYSTEMS } from '../../data/angolaCurriculum';
-import { ANGOLA_PROVINCES } from '../../utils/currency';
+import {
+  getMunicipalitiesByProvince,
+  getProvinceOptionsWithLegacy
+} from '../../data/angolaDivisaoAdministrativa';
 import {
   evaluateAnnualCouncilDecision,
   isRetentionDecision,
@@ -530,10 +533,17 @@ export const SchoolSettings: React.FC<SchoolSettingsProps> = ({
                   </label>
                   <select
                     value={province}
-                    onChange={(e) => setProvince(e.target.value)}
+                    onChange={(e) => {
+                      const nextProv = e.target.value;
+                      setProvince(nextProv);
+                      const muns = getMunicipalitiesByProvince(nextProv);
+                      if (muns.length > 0 && !muns.includes(municipality)) {
+                        setMunicipality(muns[0]);
+                      }
+                    }}
                     className="w-full bg-[#f7fbf8] text-slate-800 font-medium rounded-xl px-3 py-2 border border-[#cde6d5] focus:border-[#067836] focus:ring-2 focus:ring-[#16a34a]/15 focus:outline-none"
                   >
-                    {ANGOLA_PROVINCES.map((prov) => (
+                    {getProvinceOptionsWithLegacy(province).map((prov) => (
                       <option key={prov} value={prov}>
                         {prov}
                       </option>
@@ -548,10 +558,17 @@ export const SchoolSettings: React.FC<SchoolSettingsProps> = ({
                   <input
                     type="text"
                     required
+                    list="school-settings-municipalities"
                     value={municipality}
                     onChange={(e) => setMunicipality(e.target.value)}
+                    placeholder="Seleccionar ou escrever município..."
                     className="w-full bg-[#f7fbf8] text-slate-800 font-medium rounded-xl px-3 py-2 border border-[#cde6d5] focus:border-[#067836] focus:ring-2 focus:ring-[#16a34a]/15 focus:outline-none"
                   />
+                  <datalist id="school-settings-municipalities">
+                    {getMunicipalitiesByProvince(province).map((mun) => (
+                      <option key={mun} value={mun} />
+                    ))}
+                  </datalist>
                 </div>
 
                 <div>
